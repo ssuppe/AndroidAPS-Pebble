@@ -1,16 +1,22 @@
 # AndroidAPS (Pebble Edition Fork)
 
-This repository is a fork of [AndroidAPS](https://github.com/nightscout/AndroidAPS) designed to provide extended telemetry support for Pebble smartwatches.
+This repository is a fork of [AndroidAPS](https://github.com/nightscout/AndroidAPS) designed to provide extended telemetry and bi-directional command support for Pebble smartwatches.
 
 ### Purpose & High-Level Design
-* **Pebble Plugin Expansion**: Expands the `plugins:pebble` module to pack and transmit rich status dictionary payloads via PebbleKit (`AppMessage`).
-* **Enriched Data**: Transmits blood glucose, trend arrows, IOB, COB, basal rates, deltas, target ranges, and historical BG data for graph rendering on the watch.
-* **Mirrored Design**: The data extraction and mapping logic intentionally mirrors the existing `plugins:wear` (Wear OS) module design to maintain consistency and minimize complexity.
-* **Target Watchface**: Designed to work in tandem with the **PebbleAAPS** watchface on the Pebble App Store (currently unpublished / in development). (Pebble watchface UUID can be changed in AAPS Pebble Plugin to use others).
+* **Pebble Plugin Expansion**: Expands the `plugins:pebble` module to pack and transmit rich status dictionary payloads and process incoming watch commands via PebbleKit (`AppMessage`).
+* **Enriched Telemetry**: Transmits blood glucose, trend arrows, IOB, COB, basal rates, deltas, target ranges, and 36-point historical BG graph data for watchface rendering.
+* **Bi-Directional Watch Commands**: Accepts and processes commands sent from a companion Pebble Controller watch app:
+  * **Bolus Wizard Calculation & Execution**: Calculates bolus suggestions with carb inputs, BG readings, dose percentage adjustments, and carb delay offsets, delivering treatment directly to the pump upon confirmation.
+  * **Temp Targets**: Sets manual temp targets or quick presets (Eating Soon, Activity, Hypo, Cancel).
+  * **Quick Controls**: Alarm snoozing/muting, emergency bolus stopping, and extended carbs (eCarbs) logging.
+* **Twin-UUID Architecture**: Uses independent UUID channels for telemetry broadcast (`pebble_app_uuid`) and command transactions (`pebble_controller_uuid`), configurable in AAPS preferences.
+* **Developer Protocol Spec**: Full C developer protocol and payload specification documented in [`sps/eng/commands/PEBBLE_APP_PROTOCOL_SPEC.md`](sps/eng/commands/PEBBLE_APP_PROTOCOL_SPEC.md).
+* **Mirrored Design**: The data extraction, mapping, and command processing logic intentionally mirrors the existing `plugins:wear` (Wear OS) module design for safety and reliability.
 * **Minimal Scope**: No changes have been made to core looping, safety checks, or pump driver logic outside of the Pebble companion plugin.
 
 ### AI Assistance & Testing
 This fork was developed with AI assistance and personally tested.
+
 
 ### Disclaimer
 All information and code described here—including this Pebble plugin and any watchfaces or code that communicates with it—is for informational and educational purposes only. Use Nightscout and AAPS at your own risk, and do not use the information or code to make medical decisions. Nightscout currently makes no attempt at HIPAA privacy compliance.
