@@ -13,7 +13,8 @@ data class EnrichedData(
     val history: ByteArray? = null,
     val lowTarget: Int? = null,
     val highTarget: Int? = null,
-    val units: Int? = null
+    val units: Int? = null,
+    val bolusPercentage: Int? = null
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -37,6 +38,7 @@ data class EnrichedData(
         if (lowTarget != other.lowTarget) return false
         if (highTarget != other.highTarget) return false
         if (units != other.units) return false
+        if (bolusPercentage != other.bolusPercentage) return false
 
         return true
     }
@@ -55,6 +57,7 @@ data class EnrichedData(
         result = 31 * result + (lowTarget ?: 0)
         result = 31 * result + (highTarget ?: 0)
         result = 31 * result + (units ?: 0)
+        result = 31 * result + (bolusPercentage ?: 0)
         return result
     }
 }

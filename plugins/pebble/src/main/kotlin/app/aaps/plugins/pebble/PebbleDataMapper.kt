@@ -68,6 +68,10 @@ class PebbleDataMapper @Inject constructor(
             dict.addInt32(PebbleKeys.UNITS, it) 
             aapsLogger.debug(LTag.PEBBLE, "PebbleDataMapper: Added Units: {}", it)
         }
+        data.bolusPercentage?.let {
+            dict.addInt32(PebbleKeys.KEY_PERCENTAGE, it)
+            aapsLogger.debug(LTag.PEBBLE, "PebbleDataMapper: Added Bolus Percentage: {}", it)
+        }
         
         // 5. Glucose History
         data.history?.let { 

@@ -30,6 +30,7 @@ import app.aaps.core.interfaces.utils.DecimalFormatter
 import app.aaps.core.data.configuration.Constants
 import app.aaps.core.data.model.GlucoseUnit
 import app.aaps.core.keys.UnitDoubleKey
+import app.aaps.core.keys.IntKey
 import app.aaps.core.objects.extensions.round
 import app.aaps.core.objects.extensions.toStringShort
 import app.aaps.core.objects.extensions.generateCOBString
@@ -221,7 +222,8 @@ class PebblePlugin @Inject constructor(
                 history = historyBytes,
                 lowTarget = lowLine,
                 highTarget = highLine,
-                units = unitsValue
+                units = unitsValue,
+                bolusPercentage = preferences.get(IntKey.OverviewBolusPercentage)
             )
             
             aapsLogger.debug(LTag.PEBBLE, "PebblePlugin: EnrichedData: {}", data)

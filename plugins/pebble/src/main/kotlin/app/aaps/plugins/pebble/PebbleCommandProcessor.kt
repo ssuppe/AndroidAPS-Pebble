@@ -135,6 +135,7 @@ class PebbleCommandProcessor @Inject constructor(
             addInt32(PebbleKeys.KEY_TRANS_ID, transactionId)
             addInt32(PebbleKeys.KEY_STATUS_CODE, 1) // PENDING_CONFIRMATION
             addInt32(PebbleKeys.KEY_CALC_RESULT, (wizard.calculatedTotalInsulin * 100).toInt())
+            addInt32(PebbleKeys.KEY_PERCENTAGE, wizard.percentageCorrection)
             addString(PebbleKeys.KEY_MESSAGE, "Calculated: " + decimalFormatter.to2Decimal(wizard.calculatedTotalInsulin) + " U")
         }
 
