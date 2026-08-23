@@ -77,7 +77,7 @@ This plan outlines the architecture, data protocol, and step-by-step implementat
 **Goal**: Expand protocol keys and update settings UI to support independent Watchface and Controller UUIDs.
 **Success Criteria**: User can configure both Watchface UUID and Controller UUID in `PebbleFragment` with string trimming and format validation.
 **Tests**: `TargetUuidProviderTest` verifying default and custom Watchface & Controller UUID retrieval.
-**Status**: Not Started
+**Status**: Complete
 
 ### Action Items
 - Add command keys `KEY_CMD_TYPE` (20) through `KEY_PRESET_TYPE` (32) to `PebbleKeys.kt`.
@@ -91,7 +91,7 @@ This plan outlines the architecture, data protocol, and step-by-step implementat
 **Goal**: Add incoming message listener capability to `IPebbleTransport` and `PebbleTransportImpl`.
 **Success Criteria**: `PebbleTransportImpl` registers `PebbleDataReceiver`, handles incoming dictionaries, sends immediate ACK to Pebble, and dispatches data callbacks.
 **Tests**: `PebbleTransportImplTest` verifying receiver registration and ACK response invocation.
-**Status**: Not Started
+**Status**: Complete
 
 ### Action Items
 - Extend `IPebbleTransport.kt` with:
@@ -106,7 +106,7 @@ This plan outlines the architecture, data protocol, and step-by-step implementat
 **Goal**: Create a command processor mirroring Wear OS `DataHandlerMobile` logic to execute commands safely.
 **Success Criteria**: Correctly processes all 7 commands (`CALCULATE_BOLUS`, `CONFIRM_AND_DELIVER_BOLUS`, `SET_TEMP_TARGET`, `CANCEL_ACTIVE_TEMP_TARGET`, `SNOOZE_ALARM`, `CANCEL_ACTIVE_BOLUS`, `SET_ECARBS`). Applies constraints and returns structured response dictionary.
 **Tests**: Unit test suite `PebbleCommandProcessorTest` covering all 7 command workflows, preset lookups, percentage scaling, carb offset, constraint checks, and error responses.
-**Status**: Not Started
+**Status**: Complete
 
 ### Action Items
 - Create `PebbleCommandProcessor.kt` in `plugins/pebble`. Inject `BolusWizardProvider`, `ConstraintsChecker`, `ActivePlugin`, `PersistenceLayer`, `ProfileFunction`, `Preferences`, `UiInteraction`, `UserEntryLogger`, `CommandQueue`, `ResourceHelper`, `DecimalFormatter`, `AAPSLogger`, `IPebbleTransport`.
@@ -126,7 +126,7 @@ This plan outlines the architecture, data protocol, and step-by-step implementat
 **Goal**: Connect the command processor and twin receivers into `PebblePlugin`.
 **Success Criteria**: `PebblePlugin` registers data handlers for the Controller UUID on start and unregisters them on stop or UUID preference update.
 **Tests**: `PebblePluginTest` verifying receiver registration for both telemetry and controller UUIDs.
-**Status**: Not Started
+**Status**: Complete
 
 ### Action Items
 - Inject `PebbleCommandProcessor` into `PebblePlugin`.
@@ -140,7 +140,7 @@ This plan outlines the architecture, data protocol, and step-by-step implementat
 **Goal**: Verify all unit tests pass, compilation succeeds, and module builds clean.
 **Success Criteria**: `./gradlew :plugins:pebble:test` and `./gradlew :app:assembleFullRelease` complete with 0 errors.
 **Tests**: Full unit test run and build verification.
-**Status**: Not Started
+**Status**: Complete
 
 ---
 

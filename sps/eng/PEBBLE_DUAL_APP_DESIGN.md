@@ -1,8 +1,9 @@
-NOTE TO AGENT: IGNORE THIS FILE FOR NOW, THIS IS A PLACEHOLDER FOR FUTURE WORK
-
 # Pebble Watch Integration — Dual-App Bi-directional Design Document
 
+**Status**: Implemented (`plugins:pebble`)
+
 ## 1. Product Overview
+
 
 The Pebble Watch Integration will support two separate apps installed on a user's Pebble smartwatch. This dual-app setup separates passive data displays from high-risk, interactive insulin delivery commands.
 
