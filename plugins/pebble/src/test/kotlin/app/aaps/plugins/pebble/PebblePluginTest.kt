@@ -75,6 +75,7 @@ class PebblePluginTest {
         whenever(transport.registerAckHandler(any(), any(), any())).thenReturn(mock<BroadcastReceiver>())
         whenever(transport.registerNackHandler(any(), any(), any())).thenReturn(mock<BroadcastReceiver>())
         whenever(transport.registerDataHandler(any(), any(), any())).thenReturn(mock<BroadcastReceiver>())
+        whenever(transport.isWatchConnected(any())).thenReturn(true)
         
         whenever(config.appInitialized).thenReturn(true)
         val profile = mock<Profile>()
@@ -90,6 +91,9 @@ class PebblePluginTest {
         
         val defaultCob = CobInfo(timestamp = 0, displayCob = 0.0, futureCarbs = 0.0)
         whenever(iobCobCalculator.getCobInfo(any())).thenReturn(defaultCob)
+        
+        val ads = mock<AutosensDataStore>()
+        whenever(iobCobCalculator.ads).thenReturn(ads)
         
         whenever(decimalFormatter.to2Decimal(any())).thenReturn("0.00")
         whenever(decimalFormatter.to0Decimal(any())).thenReturn("0")
@@ -130,12 +134,25 @@ class PebblePluginTest {
         plugin.onStart()
         
         val captor = argumentCaptor<EnrichedData>()
-        verify(mapper).map(captor.capture())
+        verify(mapper, atLeastOnce()).map(captor.capture())
         val capturedData = captor.firstValue
         assertEquals(120.0, capturedData.bg)
         assertEquals(TrendArrow.SINGLE_UP.ordinal, capturedData.trend)
 
-        verify(transport).sendData(eq(context), eq(uuid), eq(dict))
+        verify(transport, atLeastOnce()).sendData(eq(context), eq(uuid), any())
+    }
+
+    @Test
+    fun testOnStart_sendsDataImmediatelyOnStartup() {
+        whenever(transport.isWatchConnected(any())).thenReturn(true)
+        val uuid = UUID.randomUUID()
+        whenever(uuidProvider.getTargetUuid()).thenReturn(uuid)
+        val dict = PebbleDictionary()
+        whenever(mapper.map(any())).thenReturn(dict)
+
+        plugin.onStart()
+
+        verify(transport, atLeastOnce()).sendData(eq(context), eq(uuid), any())
     }
 
     @Test
@@ -265,7 +282,7 @@ class PebblePluginTest {
         plugin.onStart()
 
         val captor = argumentCaptor<EnrichedData>()
-        verify(mapper).map(captor.capture())
+        verify(mapper, atLeastOnce()).map(captor.capture())
         val capturedData = captor.firstValue
 
         assertEquals(120.0, capturedData.bg)
@@ -331,7 +348,7 @@ class PebblePluginTest {
         plugin.onStart()
 
         val captor = argumentCaptor<EnrichedData>()
-        verify(mapper).map(captor.capture())
+        verify(mapper, atLeastOnce()).map(captor.capture())
         val capturedData = captor.firstValue
 
         org.junit.jupiter.api.Assertions.assertNotNull(capturedData.history)

@@ -96,6 +96,7 @@ class PebblePlugin @Inject constructor(
             })
 
         registerReceivers()
+        sendData()
     }
 
     override fun onStop() {
@@ -121,7 +122,7 @@ class PebblePlugin @Inject constructor(
 
             commandReceiver = transport.registerDataHandler(context, controllerUuid) { transactionId, dict ->
                 aapsLogger.info(LTag.PEBBLE, "PebblePlugin: Received command dictionary on Controller UUID")
-                commandProcessor.processCommand(context, controllerUuid, transactionId, dict)
+                commandProcessor.processCommand(context, controllerUuid, transactionId, dict, onStatusRequest = { sendData() })
             }
         } catch (e: Exception) {
             aapsLogger.error(LTag.PEBBLE, "PebblePlugin: Error registering receivers", e)
