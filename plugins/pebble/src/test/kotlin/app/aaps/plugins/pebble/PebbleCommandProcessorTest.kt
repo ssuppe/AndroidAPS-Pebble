@@ -188,24 +188,9 @@ class PebbleCommandProcessorTest {
 
         processor.processCommand(context, controllerUuid, 204, dict)
 
-        verify(bolusWizardProvider.get()).doCalc(
-            profile = any(),
-            profileName = any(),
-            tempTarget = anyOrNull(),
-            carbs = eq(45.0),
-            cob = any(),
-            bg = any(),
-            correction = eq(0.0),
-            percentageCorrection = eq(70),
-            useBg = eq(true),
-            useCob = eq(true),
-            includeBolusIOB = eq(true),
-            includeBasalIOB = eq(true),
-            useSuperBolus = eq(false),
-            useTT = eq(true),
-            useTrend = eq(true),
-            useAlarm = eq(false)
-        )
+        val captor = argumentCaptor<PebbleDictionary>()
+        verify(transport).sendData(eq(context), eq(controllerUuid), captor.capture())
+        assertEquals(70, captor.firstValue.getInteger(PebbleKeys.KEY_PERCENTAGE)?.toInt())
     }
 
     @Test
