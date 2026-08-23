@@ -61,7 +61,7 @@ class PebbleCommandProcessor @Inject constructor(
     private var lastBolusWizard: BolusWizard? = null
     private var lastTransId: Int = -1
 
-    fun processCommand(context: Context, controllerUuid: UUID, transactionId: Int, dict: PebbleDictionary, onStatusRequest: (() -> Unit)? = null) {
+    fun processCommand(context: Context, controllerUuid: UUID, transactionId: Int, dict: PebbleDictionary) {
         val cmdTypeInt = dict.getInteger(PebbleKeys.KEY_CMD_TYPE)?.toInt() ?: return
         aapsLogger.debug(LTag.PEBBLE, "PebbleCommandProcessor: Received command code: {} for transId: {}", cmdTypeInt, transactionId)
 
@@ -73,11 +73,6 @@ class PebbleCommandProcessor @Inject constructor(
             5 -> handleSnoozeAlarm(context, controllerUuid, transactionId)
             6 -> handleCancelActiveBolus(context, controllerUuid, transactionId)
             7 -> handleSetECarbs(context, controllerUuid, transactionId, dict)
-            8 -> {
-                aapsLogger.info(LTag.PEBBLE, "PebbleCommandProcessor: Status request received")
-                onStatusRequest?.invoke()
-                sendSuccessResponse(context, controllerUuid, transactionId, 8, "Status Sent")
-            }
             else -> aapsLogger.warn(LTag.PEBBLE, "PebbleCommandProcessor: Unknown command type {}", cmdTypeInt)
         }
     }
