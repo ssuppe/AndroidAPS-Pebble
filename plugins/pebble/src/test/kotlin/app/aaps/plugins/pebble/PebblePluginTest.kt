@@ -35,6 +35,7 @@ import app.aaps.core.interfaces.configuration.Config
 import app.aaps.core.interfaces.utils.DecimalFormatter
 import app.aaps.core.data.model.GlucoseUnit
 import app.aaps.core.keys.UnitDoubleKey
+import app.aaps.core.keys.IntKey
 import app.aaps.core.interfaces.profile.Profile
 import app.aaps.core.data.model.GV
 import app.aaps.core.data.model.SourceSensor
@@ -81,6 +82,7 @@ class PebblePluginTest {
         whenever(profileFunction.getProfile()).thenReturn(profile)
         whenever(profileFunction.getUnits()).thenReturn(GlucoseUnit.MGDL)
         whenever(preferences.get(any<UnitDoubleKey>())).thenReturn(70.0)
+        whenever(preferences.get(eq(IntKey.OverviewBolusPercentage))).thenReturn(75)
         
         val defaultIob = IobTotal(time = 0)
         whenever(iobCobCalculator.calculateIobFromBolus()).thenReturn(defaultIob)
@@ -277,6 +279,7 @@ class PebblePluginTest {
         assertEquals("+3", capturedData.delta)
         assertEquals("+5", capturedData.avgDelta)
         assertEquals(0, capturedData.units)
+        assertEquals(75, capturedData.bolusPercentage)
         org.junit.jupiter.api.Assertions.assertNotNull(capturedData.history)
         assertEquals(60.toByte(), capturedData.history!![35])
     }

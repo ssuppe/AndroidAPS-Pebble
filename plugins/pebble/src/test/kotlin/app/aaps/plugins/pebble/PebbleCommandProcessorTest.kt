@@ -71,6 +71,9 @@ class PebbleCommandProcessorTest {
         whenever(profileFunction.getProfileName()).thenReturn("Default")
         whenever(bolusWizard.doCalc(anyOrNull(), anyOrNull(), anyOrNull(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), anyOrNull(), any(), any(), any(), any(), any())).thenReturn(bolusWizard)
         whenever(bolusWizardProvider.get()).thenReturn(bolusWizard)
+        whenever(bolusWizard.insulinAfterConstraints).thenReturn(1.5)
+        whenever(bolusWizard.calculatedTotalInsulin).thenReturn(1.5)
+        whenever(bolusWizard.percentageCorrection).thenReturn(100)
 
 
         whenever(pumpPlugin.isInitialized()).thenReturn(true)
@@ -87,6 +90,11 @@ class PebbleCommandProcessorTest {
         val cobInfo = mock<CobInfo>()
         whenever(cobInfo.displayCob).thenReturn(0.0)
         whenever(iobCobCalculator.getCobInfo(any())).thenReturn(cobInfo)
+
+        val ads = mock<app.aaps.core.interfaces.aps.AutosensDataStore>()
+        val lastBg = mock<app.aaps.core.data.iob.InMemoryGlucoseValue>()
+        whenever(ads.actualBg()).thenReturn(lastBg)
+        whenever(iobCobCalculator.ads).thenReturn(ads)
 
         whenever(constraintChecker.applyBolusConstraints(any())).thenAnswer { invocation ->
             invocation.getArgument(0) as ConstraintObject<Double>
@@ -140,6 +148,27 @@ class PebbleCommandProcessorTest {
         verify(transport).sendData(eq(context), eq(controllerUuid), captor.capture())
         assertEquals(1, captor.firstValue.getInteger(PebbleKeys.KEY_STATUS_CODE)?.toInt()) // PENDING_CONFIRMATION
         assertEquals(150, captor.firstValue.getInteger(PebbleKeys.KEY_CALC_RESULT)?.toInt())
+    }
+
+    @Test
+    fun testCalculateBolus_returnsPercentageInResponse() {
+        whenever(bolusWizard.calculatedTotalInsulin).thenReturn(2.0)
+        whenever(bolusWizard.insulinAfterConstraints).thenReturn(2.0)
+        whenever(bolusWizard.percentageCorrection).thenReturn(75)
+
+        val controllerUuid = UUID.randomUUID()
+        val dict = PebbleDictionary().apply {
+            addInt32(PebbleKeys.KEY_CMD_TYPE, 1) // CALCULATE_BOLUS
+            addInt32(PebbleKeys.KEY_TRANS_ID, 203)
+            addInt32(PebbleKeys.KEY_CARBS, 45)
+            addInt32(PebbleKeys.KEY_PERCENTAGE, 75)
+        }
+
+        processor.processCommand(context, controllerUuid, 203, dict)
+
+        val captor = argumentCaptor<PebbleDictionary>()
+        verify(transport).sendData(eq(context), eq(controllerUuid), captor.capture())
+        assertEquals(75, captor.firstValue.getInteger(PebbleKeys.KEY_PERCENTAGE)?.toInt())
     }
 
     @Test

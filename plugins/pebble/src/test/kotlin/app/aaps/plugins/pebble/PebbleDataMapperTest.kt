@@ -149,4 +149,18 @@ class PebbleDataMapperTest {
         assertNull(dict.getInteger(PebbleKeys.HIGH_TARGET))
         assertNull(dict.getInteger(PebbleKeys.UNITS))
     }
+
+    @Test
+    fun testMap_populatesBolusPercentage() {
+        val data = EnrichedData(
+            bg = 100.0,
+            trend = 0,
+            time = 123456789000L,
+            bolusPercentage = 75
+        )
+
+        val dict = mapper.map(data)
+
+        assertEquals(75, dict.getInteger(PebbleKeys.KEY_PERCENTAGE))
+    }
 }
