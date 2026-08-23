@@ -172,6 +172,43 @@ class PebbleCommandProcessorTest {
     }
 
     @Test
+    fun testCalculateBolus_fallsBackToOverviewBolusPercentage_whenUnsyncedDefault100Passed() {
+        whenever(preferences.get(eq(IntKey.OverviewBolusPercentage))).thenReturn(70)
+        whenever(bolusWizard.calculatedTotalInsulin).thenReturn(2.0)
+        whenever(bolusWizard.insulinAfterConstraints).thenReturn(2.0)
+        whenever(bolusWizard.percentageCorrection).thenReturn(70)
+
+        val controllerUuid = UUID.randomUUID()
+        val dict = PebbleDictionary().apply {
+            addInt32(PebbleKeys.KEY_CMD_TYPE, 1) // CALCULATE_BOLUS
+            addInt32(PebbleKeys.KEY_TRANS_ID, 204)
+            addInt32(PebbleKeys.KEY_CARBS, 45)
+            addInt32(PebbleKeys.KEY_PERCENTAGE, 100) // Unsynced default from watch
+        }
+
+        processor.processCommand(context, controllerUuid, 204, dict)
+
+        verify(bolusWizardProvider.get()).doCalc(
+            profile = any(),
+            profileName = any(),
+            tempTarget = anyOrNull(),
+            carbs = eq(45.0),
+            cob = any(),
+            bg = any(),
+            correction = eq(0.0),
+            percentageCorrection = eq(70),
+            useBg = eq(true),
+            useCob = eq(true),
+            includeBolusIOB = eq(true),
+            includeBasalIOB = eq(true),
+            useSuperBolus = eq(false),
+            useTT = eq(true),
+            useTrend = eq(true),
+            useAlarm = eq(false)
+        )
+    }
+
+    @Test
     fun testSnoozeAlarm_callsUiInteraction() {
 
         val controllerUuid = UUID.randomUUID()
