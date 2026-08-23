@@ -228,10 +228,15 @@ class PebblePlugin @Inject constructor(
             
             aapsLogger.debug(LTag.PEBBLE, "PebblePlugin: EnrichedData: {}", data)
             val dict = mapper.map(data)
-            val uuid = uuidProvider.getTargetUuid()
-            
-            aapsLogger.debug(LTag.PEBBLE, "PebblePlugin: Sending dictionary to transport for UUID: {}", uuid)
-            transport.sendData(context, uuid, dict)
+            val watchfaceUuid = uuidProvider.getTargetUuid()
+            aapsLogger.debug(LTag.PEBBLE, "PebblePlugin: Sending dictionary to transport for Watchface UUID: {}", watchfaceUuid)
+            transport.sendData(context, watchfaceUuid, dict)
+
+            val controllerUuid = uuidProvider.getControllerUuid()
+            if (controllerUuid != watchfaceUuid) {
+                aapsLogger.debug(LTag.PEBBLE, "PebblePlugin: Sending dictionary to transport for Controller UUID: {}", controllerUuid)
+                transport.sendData(context, controllerUuid, dict)
+            }
             aapsLogger.debug(LTag.PEBBLE, "PebblePlugin: Intent broadcast to Pebble App (Check ACKs for delivery)")
         } catch (e: Exception) {
             aapsLogger.error(LTag.PEBBLE, "PebblePlugin: Failed to send data", e)
