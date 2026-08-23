@@ -84,9 +84,7 @@ class PebbleCommandProcessor @Inject constructor(
         }
 
         val carbsInput = dict.getInteger(PebbleKeys.KEY_CARBS)?.toInt() ?: 0
-        val rawPercentage = dict.getInteger(PebbleKeys.KEY_PERCENTAGE)?.toInt() ?: 100
-        val prefPercentage = preferences.get(IntKey.OverviewBolusPercentage)
-        val percentage = if (rawPercentage == 100 && prefPercentage != 100) prefPercentage else rawPercentage
+        val percentage = dict.getInteger(PebbleKeys.KEY_PERCENTAGE)?.toInt() ?: 100
         val rawBgInput = dict.getInteger(PebbleKeys.KEY_BG)?.toDouble()
 
         val profile = profileFunction.getProfile() ?: run {

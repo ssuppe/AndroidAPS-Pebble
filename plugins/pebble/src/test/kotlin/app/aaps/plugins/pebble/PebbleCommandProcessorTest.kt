@@ -172,25 +172,24 @@ class PebbleCommandProcessorTest {
     }
 
     @Test
-    fun testCalculateBolus_fallsBackToOverviewBolusPercentage_whenUnsyncedDefault100Passed() {
-        whenever(preferences.get(eq(IntKey.OverviewBolusPercentage))).thenReturn(70)
+    fun testCalculateBolus_usesRequestedPercentageFromWatch() {
         whenever(bolusWizard.calculatedTotalInsulin).thenReturn(2.0)
         whenever(bolusWizard.insulinAfterConstraints).thenReturn(2.0)
-        whenever(bolusWizard.percentageCorrection).thenReturn(70)
+        whenever(bolusWizard.percentageCorrection).thenReturn(100)
 
         val controllerUuid = UUID.randomUUID()
         val dict = PebbleDictionary().apply {
             addInt32(PebbleKeys.KEY_CMD_TYPE, 1) // CALCULATE_BOLUS
             addInt32(PebbleKeys.KEY_TRANS_ID, 204)
             addInt32(PebbleKeys.KEY_CARBS, 45)
-            addInt32(PebbleKeys.KEY_PERCENTAGE, 100) // Unsynced default from watch
+            addInt32(PebbleKeys.KEY_PERCENTAGE, 100)
         }
 
         processor.processCommand(context, controllerUuid, 204, dict)
 
         val captor = argumentCaptor<PebbleDictionary>()
         verify(transport).sendData(eq(context), eq(controllerUuid), captor.capture())
-        assertEquals(70, captor.firstValue.getInteger(PebbleKeys.KEY_PERCENTAGE)?.toInt())
+        assertEquals(100, captor.firstValue.getInteger(PebbleKeys.KEY_PERCENTAGE)?.toInt())
     }
 
     @Test
