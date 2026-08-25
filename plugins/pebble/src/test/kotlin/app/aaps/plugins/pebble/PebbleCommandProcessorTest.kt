@@ -83,7 +83,7 @@ class PebbleCommandProcessorTest {
 
         whenever(profileFunction.getProfile()).thenReturn(profile)
         whenever(profileFunction.getUnits()).thenReturn(GlucoseUnit.MGDL)
-        whenever(decimalFormatter.to2Decimal(any())).thenReturn("1.50")
+        whenever(decimalFormatter.to2Decimal(any())).thenAnswer { String.format(java.util.Locale.US, "%.2f", it.getArgument<Double>(0)) }
         whenever(rh.gs(any())).thenReturn("Success")
         whenever(dateUtil.now()).thenReturn(1000000L)
 
@@ -133,6 +133,7 @@ class PebbleCommandProcessorTest {
     fun testCalculateBolus_convertsMmolInputToMmolUserUnits() {
         whenever(profileFunction.getUnits()).thenReturn(GlucoseUnit.MMOL)
         whenever(bolusWizard.calculatedTotalInsulin).thenReturn(1.5)
+        whenever(bolusWizard.insulinAfterConstraints).thenReturn(1.5)
 
         val controllerUuid = UUID.randomUUID()
         val dict = PebbleDictionary().apply {
@@ -190,6 +191,119 @@ class PebbleCommandProcessorTest {
         val captor = argumentCaptor<PebbleDictionary>()
         verify(transport).sendData(eq(context), eq(controllerUuid), captor.capture())
         assertEquals(100, captor.firstValue.getInteger(PebbleKeys.KEY_PERCENTAGE)?.toInt())
+    }
+
+    @Test
+    fun testCalculateBolus_usesInsulinAfterConstraintsForCalcResult() {
+        whenever(bolusWizard.calculatedTotalInsulin).thenReturn(3.5)
+        whenever(bolusWizard.insulinAfterConstraints).thenReturn(2.0)
+        whenever(bolusWizard.percentageCorrection).thenReturn(100)
+
+        val controllerUuid = UUID.randomUUID()
+        val dict = PebbleDictionary().apply {
+            addInt32(PebbleKeys.KEY_CMD_TYPE, 1) // CALCULATE_BOLUS
+            addInt32(PebbleKeys.KEY_TRANS_ID, 205)
+            addInt32(PebbleKeys.KEY_CARBS, 50)
+        }
+
+        processor.processCommand(context, controllerUuid, 205, dict)
+
+        val captor = argumentCaptor<PebbleDictionary>()
+        verify(transport).sendData(eq(context), eq(controllerUuid), captor.capture())
+        assertEquals(200, captor.firstValue.getInteger(PebbleKeys.KEY_CALC_RESULT)?.toInt())
+        assertEquals("Calculated: 2.00 U", captor.firstValue.getString(PebbleKeys.KEY_MESSAGE))
+    }
+
+    @Test
+    fun testConfirmBolus_allowsPumpStepRoundingDelta() {
+        whenever(pumpDescription.bolusStep).thenReturn(0.05)
+        whenever(constraintChecker.applyBolusConstraints(any())).thenAnswer {
+            ConstraintObject(1.40, aapsLogger)
+        }
+
+        val controllerUuid = UUID.randomUUID()
+        val dict = PebbleDictionary().apply {
+            addInt32(PebbleKeys.KEY_CMD_TYPE, 2) // CONFIRM_AND_DELIVER_BOLUS
+            addInt32(PebbleKeys.KEY_TRANS_ID, 301)
+            addInt32(PebbleKeys.KEY_INSULIN_AMOUNT, 143) // 1.43 U
+            addInt32(PebbleKeys.KEY_CARBS, 30)
+        }
+
+        processor.processCommand(context, controllerUuid, 301, dict)
+
+        val captor = argumentCaptor<PebbleDictionary>()
+        verify(transport).sendData(eq(context), eq(controllerUuid), captor.capture())
+        assertEquals(0, captor.firstValue.getInteger(PebbleKeys.KEY_STATUS_CODE)?.toInt()) // SUCCESS
+        assertEquals("Bolus 1.40 U Sent", captor.firstValue.getString(PebbleKeys.KEY_MESSAGE))
+    }
+
+    @Test
+    fun testConfirmBolus_returnsSpecificConstraintCommentOnError() {
+        whenever(pumpDescription.bolusStep).thenReturn(0.05)
+        whenever(constraintChecker.applyBolusConstraints(any())).thenAnswer { invocation ->
+            val obj = invocation.getArgument(0) as ConstraintObject<Double>
+            obj.setIfSmaller(0.0, "Max Bolus 2.00 U Exceeded", this)
+            obj
+        }
+
+        val controllerUuid = UUID.randomUUID()
+        val dict = PebbleDictionary().apply {
+            addInt32(PebbleKeys.KEY_CMD_TYPE, 2) // CONFIRM_AND_DELIVER_BOLUS
+            addInt32(PebbleKeys.KEY_TRANS_ID, 302)
+            addInt32(PebbleKeys.KEY_INSULIN_AMOUNT, 400) // 4.00 U > 2.00 U max
+            addInt32(PebbleKeys.KEY_CARBS, 50)
+        }
+
+        processor.processCommand(context, controllerUuid, 302, dict)
+
+        val captor = argumentCaptor<PebbleDictionary>()
+        verify(transport).sendData(eq(context), eq(controllerUuid), captor.capture())
+        assertEquals(2, captor.firstValue.getInteger(PebbleKeys.KEY_STATUS_CODE)?.toInt()) // ERROR
+        assertEquals("PebbleCommandProcessorTest: Max Bolus 2.00 U Exceeded", captor.firstValue.getString(PebbleKeys.KEY_MESSAGE))
+    }
+
+    @Test
+    fun testCalculateBolus_roundsInsulinToNearestCent() {
+        whenever(bolusWizard.insulinAfterConstraints).thenReturn(1.45)
+        whenever(bolusWizard.percentageCorrection).thenReturn(100)
+
+        val controllerUuid = UUID.randomUUID()
+        val dict = PebbleDictionary().apply {
+            addInt32(PebbleKeys.KEY_CMD_TYPE, 1) // CALCULATE_BOLUS
+            addInt32(PebbleKeys.KEY_TRANS_ID, 206)
+            addInt32(PebbleKeys.KEY_CARBS, 25)
+        }
+
+        processor.processCommand(context, controllerUuid, 206, dict)
+
+        val captor = argumentCaptor<PebbleDictionary>()
+        verify(transport).sendData(eq(context), eq(controllerUuid), captor.capture())
+        assertEquals(145, captor.firstValue.getInteger(PebbleKeys.KEY_CALC_RESULT)?.toInt())
+    }
+
+    @Test
+    fun testCalculateBolus_returnsErrorStatus_whenConstrainedToZero() {
+        whenever(bolusWizard.calculatedTotalInsulin).thenReturn(2.5)
+        whenever(bolusWizard.insulinAfterConstraints).thenReturn(0.0)
+        whenever(constraintChecker.applyBolusConstraints(any())).thenAnswer { invocation ->
+            val obj = invocation.getArgument(0) as ConstraintObject<Double>
+            obj.setIfSmaller(0.0, "Pump is suspended", this)
+            obj
+        }
+
+        val controllerUuid = UUID.randomUUID()
+        val dict = PebbleDictionary().apply {
+            addInt32(PebbleKeys.KEY_CMD_TYPE, 1) // CALCULATE_BOLUS
+            addInt32(PebbleKeys.KEY_TRANS_ID, 207)
+            addInt32(PebbleKeys.KEY_CARBS, 40)
+        }
+
+        processor.processCommand(context, controllerUuid, 207, dict)
+
+        val captor = argumentCaptor<PebbleDictionary>()
+        verify(transport).sendData(eq(context), eq(controllerUuid), captor.capture())
+        assertEquals(2, captor.firstValue.getInteger(PebbleKeys.KEY_STATUS_CODE)?.toInt())
+        assertEquals("PebbleCommandProcessorTest: Pump is suspended", captor.firstValue.getString(PebbleKeys.KEY_MESSAGE))
     }
 
     @Test

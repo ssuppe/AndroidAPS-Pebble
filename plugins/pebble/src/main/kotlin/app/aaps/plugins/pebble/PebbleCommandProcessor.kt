@@ -133,10 +133,18 @@ class PebbleCommandProcessor @Inject constructor(
         val response = PebbleDictionary().apply {
             addInt32(PebbleKeys.KEY_CMD_TYPE, 1)
             addInt32(PebbleKeys.KEY_TRANS_ID, transactionId)
-            addInt32(PebbleKeys.KEY_STATUS_CODE, 1) // PENDING_CONFIRMATION
-            addInt32(PebbleKeys.KEY_CALC_RESULT, (wizard.calculatedTotalInsulin * 100).toInt())
-            addInt32(PebbleKeys.KEY_PERCENTAGE, wizard.percentageCorrection)
-            addString(PebbleKeys.KEY_MESSAGE, "Calculated: " + decimalFormatter.to2Decimal(wizard.calculatedTotalInsulin) + " U")
+            if (wizard.insulinAfterConstraints <= 0.0 && wizard.calculatedTotalInsulin > 0.0) {
+                val constraintObject = ConstraintObject(wizard.calculatedTotalInsulin, aapsLogger)
+                constraintChecker.applyBolusConstraints(constraintObject)
+                val reasons = constraintObject.getMostLimitedReasons()
+                addInt32(PebbleKeys.KEY_STATUS_CODE, 2) // ERROR
+                addString(PebbleKeys.KEY_MESSAGE, if (reasons.isNotBlank()) reasons else "Bolus constrained to 0 U")
+            } else {
+                addInt32(PebbleKeys.KEY_STATUS_CODE, 1) // PENDING_CONFIRMATION
+                addInt32(PebbleKeys.KEY_CALC_RESULT, kotlin.math.round(wizard.insulinAfterConstraints * 100.0).toInt())
+                addInt32(PebbleKeys.KEY_PERCENTAGE, wizard.percentageCorrection)
+                addString(PebbleKeys.KEY_MESSAGE, "Calculated: " + decimalFormatter.to2Decimal(wizard.insulinAfterConstraints) + " U")
+            }
         }
 
         transport.sendData(context, controllerUuid, response)
@@ -154,14 +162,22 @@ class PebbleCommandProcessor @Inject constructor(
         val carbs = dict.getInteger(PebbleKeys.KEY_CARBS)?.toInt() ?: 0
         val carbTimeOffset = dict.getInteger(PebbleKeys.KEY_CARB_TIME_OFFSET)?.toInt() ?: 0
 
-        val insulinAfterConstraints = constraintChecker.applyBolusConstraints(ConstraintObject(amount, aapsLogger)).value()
-        if (abs(insulinAfterConstraints - amount) > 0.001) {
-            sendErrorResponse(context, controllerUuid, transactionId, 2, "Bolus constraint error")
+        val bolusStep = activePlugin.activePump.pumpDescription.bolusStep
+        val constraintObject = ConstraintObject(amount, aapsLogger)
+        val insulinAfterConstraints = constraintChecker.applyBolusConstraints(constraintObject).value()
+        val delta = abs(insulinAfterConstraints - amount)
+
+        val maxAllowedDelta = if (bolusStep > 0) bolusStep + 0.001 else 0.001
+        if (insulinAfterConstraints <= 0.0 || delta > maxAllowedDelta) {
+            val reasons = constraintObject.getMostLimitedReasons()
+            val errorMsg = if (reasons.isNotBlank()) reasons else "Bolus constraint error"
+            sendErrorResponse(context, controllerUuid, transactionId, 2, errorMsg)
             return
         }
 
+        val deliverAmount = insulinAfterConstraints
         val carbsTime = dateUtil.now() + (carbTimeOffset * 60000L)
-        doBolus(amount, carbs, carbsTime)
+        doBolus(deliverAmount, carbs, carbsTime)
 
         lastBolusWizard = null
 
@@ -169,7 +185,7 @@ class PebbleCommandProcessor @Inject constructor(
             addInt32(PebbleKeys.KEY_CMD_TYPE, 2)
             addInt32(PebbleKeys.KEY_TRANS_ID, transactionId)
             addInt32(PebbleKeys.KEY_STATUS_CODE, 0) // SUCCESS
-            addString(PebbleKeys.KEY_MESSAGE, "Bolus " + decimalFormatter.to2Decimal(amount) + " U Sent")
+            addString(PebbleKeys.KEY_MESSAGE, "Bolus " + decimalFormatter.to2Decimal(deliverAmount) + " U Sent")
         }
 
         transport.sendData(context, controllerUuid, response)
