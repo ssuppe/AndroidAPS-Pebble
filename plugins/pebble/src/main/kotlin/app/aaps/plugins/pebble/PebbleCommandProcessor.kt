@@ -220,8 +220,10 @@ class PebbleCommandProcessor @Inject constructor(
             }
         }
 
-        val lowMgdl = profileUtil.convertToMgdl(targetBg, profileFunction.getUnits())
+        val units = profileFunction.getUnits()
+        val lowMgdl = profileUtil.convertToMgdlDetect(targetBg)
         val highMgdl = lowMgdl
+        val displayTarget = profileUtil.fromMgdlToUnits(lowMgdl, units)
         val durationMs = TimeUnit.MINUTES.toMillis(duration.toLong())
 
         persistenceLayer.insertAndCancelCurrentTemporaryTarget(
@@ -237,7 +239,7 @@ class PebbleCommandProcessor @Inject constructor(
             note = null,
             listValues = listOfNotNull(
                 ValueWithUnit.TETTReason(TT.Reason.WEAR),
-                ValueWithUnit.fromGlucoseUnit(targetBg, profileFunction.getUnits()),
+                ValueWithUnit.fromGlucoseUnit(displayTarget, units),
                 ValueWithUnit.Minute(duration)
             )
         ).subscribe()

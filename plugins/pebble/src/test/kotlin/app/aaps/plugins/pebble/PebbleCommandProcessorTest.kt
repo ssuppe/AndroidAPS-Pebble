@@ -3,8 +3,10 @@ package app.aaps.plugins.pebble
 import android.content.Context
 import app.aaps.core.data.iob.CobInfo
 import app.aaps.core.data.model.GlucoseUnit
+import app.aaps.core.data.model.TT
 import app.aaps.core.data.pump.defs.PumpDescription
 import app.aaps.core.data.pump.defs.PumpType
+import app.aaps.core.data.ue.ValueWithUnit
 import app.aaps.core.interfaces.constraints.ConstraintsChecker
 import app.aaps.core.interfaces.db.PersistenceLayer
 import app.aaps.core.interfaces.iob.IobCobCalculator
@@ -357,6 +359,8 @@ class PebbleCommandProcessorTest {
         val controllerUuid = UUID.randomUUID()
         whenever(preferences.get(eq(IntKey.OverviewEatingSoonDuration))).thenReturn(45)
         whenever(preferences.get(eq(UnitDoubleKey.OverviewEatingSoonTarget))).thenReturn(90.0)
+        whenever(profileUtil.convertToMgdlDetect(90.0)).thenReturn(90.0)
+        whenever(profileUtil.fromMgdlToUnits(90.0, GlucoseUnit.MGDL)).thenReturn(90.0)
 
         val dict = PebbleDictionary()
         dict.addInt32(PebbleKeys.KEY_CMD_TYPE, 3) // SET_TEMP_TARGET
@@ -365,11 +369,45 @@ class PebbleCommandProcessorTest {
 
         processor.processCommand(context, controllerUuid, 101, dict)
 
-        verify(persistenceLayer).insertAndCancelCurrentTemporaryTarget(any(), any(), any(), anyOrNull(), any())
+        val ttCaptor = argumentCaptor<TT>()
+        val listCaptor = argumentCaptor<List<ValueWithUnit>>()
+        verify(persistenceLayer).insertAndCancelCurrentTemporaryTarget(
+            ttCaptor.capture(), any(), any(), anyOrNull(), listCaptor.capture()
+        )
+        assertEquals(90.0, ttCaptor.firstValue.lowTarget)
+        assertEquals(90.0, ttCaptor.firstValue.highTarget)
+        assertEquals(ValueWithUnit.Mgdl(90.0), listCaptor.firstValue[1])
 
         val captor = argumentCaptor<PebbleDictionary>()
         verify(transport).sendData(eq(context), eq(controllerUuid), captor.capture())
         assertEquals(0, captor.firstValue.getInteger(PebbleKeys.KEY_STATUS_CODE)?.toInt())
+    }
+
+    @Test
+    fun testSetTempTarget_mgdlTargetWithMmolProfile_usesDetectAndLogsInProfileUnits() {
+        val controllerUuid = UUID.randomUUID()
+        whenever(profileFunction.getUnits()).thenReturn(GlucoseUnit.MMOL)
+        whenever(preferences.get(eq(IntKey.OverviewEatingSoonDuration))).thenReturn(45)
+        whenever(preferences.get(eq(UnitDoubleKey.OverviewEatingSoonTarget))).thenReturn(90.0)
+        whenever(profileUtil.convertToMgdlDetect(90.0)).thenReturn(90.0)
+        whenever(profileUtil.fromMgdlToUnits(90.0, GlucoseUnit.MMOL)).thenReturn(5.0)
+
+        val dict = PebbleDictionary()
+        dict.addInt32(PebbleKeys.KEY_CMD_TYPE, 3) // SET_TEMP_TARGET
+        dict.addInt32(PebbleKeys.KEY_TRANS_ID, 102)
+        dict.addInt32(PebbleKeys.KEY_PRESET_TYPE, 1) // EATING_SOON
+
+        processor.processCommand(context, controllerUuid, 102, dict)
+
+        verify(profileUtil).convertToMgdlDetect(90.0)
+        val ttCaptor = argumentCaptor<TT>()
+        val listCaptor = argumentCaptor<List<ValueWithUnit>>()
+        verify(persistenceLayer).insertAndCancelCurrentTemporaryTarget(
+            ttCaptor.capture(), any(), any(), anyOrNull(), listCaptor.capture()
+        )
+        assertEquals(90.0, ttCaptor.firstValue.lowTarget)
+        assertEquals(90.0, ttCaptor.firstValue.highTarget)
+        assertEquals(ValueWithUnit.Mmoll(5.0), listCaptor.firstValue[1])
     }
 
 }
