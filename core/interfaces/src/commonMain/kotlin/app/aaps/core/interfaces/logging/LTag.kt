@@ -19,6 +19,7 @@ enum class LTag(val tag: String, val defaultValue: Boolean = true, val requiresR
     NSCLIENT("NSCLIENT"),
     NSCLIENT_SYNC("NSCLIENT_SYNC", defaultValue = false),
     OHUPLOADER("OHUPLOADER"),
+    PEBBLE("PEBBLE"),
     PUMP("PUMP"),
     PUMPBTCOMM("PUMPBTCOMM", defaultValue = true),
     PUMPCOMM("PUMPCOMM"),

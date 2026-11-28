@@ -14,19 +14,19 @@
 upstream/master  ──▶  master (clean mirror)
                         │
                         ▼  merge upstream releases
-                      sps/master (personal base + build tweaks)
+                      sps/pebble (clean public Pebble-only fork)
                         │
-                        ▼  feature branch / merge updates
-                      sps/pebble (expanded Pebble telemetry & commands)
+                        ▼  merge Pebble + personal tweaks
+                      sps/master (personal device build: Pebble + personal patches)
 ```
 
 ## Active Branches
 
 | Local Branch | Tracks | Provenance & Purpose |
 | :--- | :--- | :--- |
-| **`master`** | `upstream/master` | Clean mirror of official `nightscout/AndroidAPS` `master`. Never committed to directly; fast-forwarded from `upstream/master` and merged into `sps/master` when upgrading AAPS releases. |
-| **`sps/master`** | `origin/sps/master` | Personal base branch on top of `master`. Carries personal baseline patches (automation range/filtering `caf1fedbd9`, Gradle memory + master commit-check bypass `17a3319546`) and merges upstream releases from `master`. |
-| **`sps/pebble`** | `origin/sps/pebble` | Primary development branch built on top of `sps/master`. Contains the expanded `plugins:pebble` telemetry & bi-directional command system and its documentation in `sps/`. |
+| **`master`** | `upstream/master` | Clean mirror of official `nightscout/AndroidAPS` `master`. Never committed to directly; fast-forwarded from `upstream/master` when upgrading AAPS releases. |
+| **`sps/pebble`** | `origin/sps/pebble` | Clean public fork on top of `master`. Contains **only** the expanded `plugins:pebble` telemetry & bi-directional command system and its docs in `sps/` — no personal tweaks. |
+| **`sps/master`** | `origin/sps/master` | Personal build branch combining `sps/pebble` + personal patches (`InputPercent` 30–300%, forced `SourceSensor.advancedFilteringSupported() = true`, `app/build.gradle.kts` uncommitted-check bypass, and `gradle.properties` memory tuning). |
 
 ## Updating to a New Upstream AAPS Release
 
@@ -35,14 +35,13 @@ upstream/master  ──▶  master (clean mirror)
 git checkout master
 git pull --ff-only upstream master
 
-# 2. Merge into sps/master and push
-git checkout sps/master
-git merge master
-git push origin sps/master
-
-# 3. Merge into sps/pebble, verify tests, and push
+# 2. Merge into sps/pebble, verify tests, and commit
 git checkout sps/pebble
-git merge sps/master
-./gradlew :plugins:pebble:testFullDebugUnitTest
-git push origin sps/pebble
+git merge master
+./gradlew :plugins:pebble:testDebugUnitTest :app:compileFullDebugKotlin
+
+# 3. Merge sps/pebble into sps/master for personal device builds
+git checkout sps/master
+git merge sps/pebble
+./gradlew :app:compileFullDebugKotlin
 ```
