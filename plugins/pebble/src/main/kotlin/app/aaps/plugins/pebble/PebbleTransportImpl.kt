@@ -6,12 +6,17 @@ import com.getpebble.android.kit.PebbleKit
 import com.getpebble.android.kit.util.PebbleDictionary
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import dev.zacsweers.metro.binding
 import java.util.UUID
-import javax.inject.Inject
-import javax.inject.Singleton
 
-@Singleton
-class PebbleTransportImpl @Inject constructor(
+@ContributesBinding(AppScope::class, binding = binding<IPebbleTransport>())
+@SingleIn(AppScope::class)
+@Inject
+class PebbleTransportImpl(
     private val aapsLogger: AAPSLogger
 ) : IPebbleTransport {
     override fun sendData(context: Context, uuid: UUID, data: PebbleDictionary) {

@@ -13,22 +13,24 @@ import app.aaps.core.interfaces.iob.IobCobCalculator
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.UserEntryLogger
 import app.aaps.core.interfaces.plugin.ActivePlugin
-import app.aaps.core.interfaces.profile.Profile
+import app.aaps.core.interfaces.profile.EffectiveProfile
 import app.aaps.core.interfaces.profile.ProfileFunction
 import app.aaps.core.interfaces.profile.ProfileUtil
-import app.aaps.core.interfaces.pump.Pump
+import app.aaps.core.interfaces.pump.DetailedBolusInfo
+import app.aaps.core.interfaces.pump.PumpEnactResult
+import app.aaps.core.interfaces.pump.PumpWithConcentration
 import app.aaps.core.interfaces.queue.CommandQueue
 import app.aaps.core.interfaces.resources.ResourceHelper
 import app.aaps.core.interfaces.ui.UiInteraction
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.interfaces.utils.DecimalFormatter
-import app.aaps.core.keys.IntKey
-import app.aaps.core.keys.UnitDoubleKey
+import app.aaps.core.keys.StringNonKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.objects.constraints.ConstraintObject
 import app.aaps.core.objects.wizard.BolusWizard
 import com.getpebble.android.kit.util.PebbleDictionary
-import io.reactivex.rxjava3.core.Single
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -40,20 +42,18 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import java.util.UUID
-import javax.inject.Provider
 
 class PebbleCommandProcessorTest {
 
-    private val bolusWizardProvider: Provider<BolusWizard> = mock()
     private val bolusWizard: BolusWizard = mock()
     private val constraintChecker: ConstraintsChecker = mock()
     private val activePlugin: ActivePlugin = mock()
-    private val pumpPlugin: Pump = mock()
+    private val pumpPlugin: PumpWithConcentration = mock()
     private val pumpDescription: PumpDescription = mock()
     private val persistenceLayer: PersistenceLayer = mock()
     private val profileFunction: ProfileFunction = mock()
     private val profileUtil: ProfileUtil = mock()
-    private val profile: Profile = mock()
+    private val profile: EffectiveProfile = mock()
     private val preferences: Preferences = mock()
     private val uiInteraction: UiInteraction = mock()
     private val uel: UserEntryLogger = mock()
@@ -69,14 +69,18 @@ class PebbleCommandProcessorTest {
     private lateinit var processor: PebbleCommandProcessor
 
     @BeforeEach
-    fun setUp() {
+    fun setUp(): Unit = runBlocking {
         whenever(profileFunction.getProfileName()).thenReturn("Default")
-        whenever(bolusWizard.doCalc(anyOrNull(), anyOrNull(), anyOrNull(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), anyOrNull(), any(), any(), any(), any(), any())).thenReturn(bolusWizard)
-        whenever(bolusWizardProvider.get()).thenReturn(bolusWizard)
+        whenever(
+            bolusWizard.doCalc(
+                anyOrNull(), anyOrNull(), anyOrNull(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any(), any(), any(), anyOrNull(), any(),
+                any(), any(), any(), any()
+            )
+        ).thenReturn(bolusWizard)
         whenever(bolusWizard.insulinAfterConstraints).thenReturn(1.5)
         whenever(bolusWizard.calculatedTotalInsulin).thenReturn(1.5)
         whenever(bolusWizard.percentageCorrection).thenReturn(100)
-
 
         whenever(pumpPlugin.isInitialized()).thenReturn(true)
         whenever(pumpDescription.pumpType).thenReturn(PumpType.GENERIC_AAPS)
@@ -86,7 +90,7 @@ class PebbleCommandProcessorTest {
         whenever(profileFunction.getProfile()).thenReturn(profile)
         whenever(profileFunction.getUnits()).thenReturn(GlucoseUnit.MGDL)
         whenever(decimalFormatter.to2Decimal(any())).thenAnswer { String.format(java.util.Locale.US, "%.2f", it.getArgument<Double>(0)) }
-        whenever(rh.gs(any())).thenReturn("Success")
+        whenever(rh.gs(any<Int>())).thenReturn("Success")
         whenever(dateUtil.now()).thenReturn(1000000L)
 
         val cobInfo = mock<CobInfo>()
@@ -104,15 +108,12 @@ class PebbleCommandProcessorTest {
         whenever(constraintChecker.applyCarbsConstraints(any())).thenAnswer { invocation ->
             invocation.getArgument(0) as ConstraintObject<Int>
         }
-        whenever(persistenceLayer.insertAndCancelCurrentTemporaryTarget(any(), any(), any(), anyOrNull(), any())).thenReturn(Single.just(mock()))
-        whenever(persistenceLayer.cancelCurrentTemporaryTargetIfAny(any(), any(), any(), anyOrNull(), any())).thenReturn(Single.just(mock()))
-
-
-
-
+        whenever(persistenceLayer.insertAndCancelCurrentTemporaryTarget(any(), any(), any(), anyOrNull(), any())).thenReturn(mock())
+        whenever(persistenceLayer.cancelCurrentTemporaryTargetIfAny(any(), any(), any(), anyOrNull(), any())).thenReturn(mock())
+        whenever(commandQueue.bolus(any())).thenReturn(mock<PumpEnactResult>())
 
         processor = PebbleCommandProcessor(
-            bolusWizardProvider,
+            { bolusWizard },
             constraintChecker,
             activePlugin,
             persistenceLayer,
@@ -132,7 +133,7 @@ class PebbleCommandProcessorTest {
     }
 
     @Test
-    fun testCalculateBolus_convertsMmolInputToMmolUserUnits() {
+    fun testCalculateBolus_convertsMmolInputToMmolUserUnits() = runTest {
         whenever(profileFunction.getUnits()).thenReturn(GlucoseUnit.MMOL)
         whenever(bolusWizard.calculatedTotalInsulin).thenReturn(1.5)
         whenever(bolusWizard.insulinAfterConstraints).thenReturn(1.5)
@@ -154,7 +155,7 @@ class PebbleCommandProcessorTest {
     }
 
     @Test
-    fun testCalculateBolus_returnsPercentageInResponse() {
+    fun testCalculateBolus_returnsPercentageInResponse() = runTest {
         whenever(bolusWizard.calculatedTotalInsulin).thenReturn(2.0)
         whenever(bolusWizard.insulinAfterConstraints).thenReturn(2.0)
         whenever(bolusWizard.percentageCorrection).thenReturn(75)
@@ -175,7 +176,7 @@ class PebbleCommandProcessorTest {
     }
 
     @Test
-    fun testCalculateBolus_usesRequestedPercentageFromWatch() {
+    fun testCalculateBolus_usesRequestedPercentageFromWatch() = runTest {
         whenever(bolusWizard.calculatedTotalInsulin).thenReturn(2.0)
         whenever(bolusWizard.insulinAfterConstraints).thenReturn(2.0)
         whenever(bolusWizard.percentageCorrection).thenReturn(100)
@@ -196,7 +197,7 @@ class PebbleCommandProcessorTest {
     }
 
     @Test
-    fun testCalculateBolus_usesInsulinAfterConstraintsForCalcResult() {
+    fun testCalculateBolus_usesInsulinAfterConstraintsForCalcResult() = runTest {
         whenever(bolusWizard.calculatedTotalInsulin).thenReturn(3.5)
         whenever(bolusWizard.insulinAfterConstraints).thenReturn(2.0)
         whenever(bolusWizard.percentageCorrection).thenReturn(100)
@@ -217,7 +218,7 @@ class PebbleCommandProcessorTest {
     }
 
     @Test
-    fun testConfirmBolus_allowsPumpStepRoundingDelta() {
+    fun testConfirmBolus_allowsPumpStepRoundingDelta() = runTest {
         whenever(pumpDescription.bolusStep).thenReturn(0.05)
         whenever(constraintChecker.applyBolusConstraints(any())).thenAnswer {
             ConstraintObject(1.40, aapsLogger)
@@ -240,11 +241,11 @@ class PebbleCommandProcessorTest {
     }
 
     @Test
-    fun testConfirmBolus_returnsSpecificConstraintCommentOnError() {
+    fun testConfirmBolus_returnsSpecificConstraintCommentOnError() = runTest {
         whenever(pumpDescription.bolusStep).thenReturn(0.05)
         whenever(constraintChecker.applyBolusConstraints(any())).thenAnswer { invocation ->
             val obj = invocation.getArgument(0) as ConstraintObject<Double>
-            obj.setIfSmaller(0.0, "Max Bolus 2.00 U Exceeded", this)
+            obj.setIfSmaller(0.0, "Max Bolus 2.00 U Exceeded", this@PebbleCommandProcessorTest)
             obj
         }
 
@@ -265,7 +266,7 @@ class PebbleCommandProcessorTest {
     }
 
     @Test
-    fun testCalculateBolus_roundsInsulinToNearestCent() {
+    fun testCalculateBolus_roundsInsulinToNearestCent() = runTest {
         whenever(bolusWizard.insulinAfterConstraints).thenReturn(1.45)
         whenever(bolusWizard.percentageCorrection).thenReturn(100)
 
@@ -284,12 +285,12 @@ class PebbleCommandProcessorTest {
     }
 
     @Test
-    fun testCalculateBolus_returnsErrorStatus_whenConstrainedToZero() {
+    fun testCalculateBolus_returnsErrorStatus_whenConstrainedToZero() = runTest {
         whenever(bolusWizard.calculatedTotalInsulin).thenReturn(2.5)
         whenever(bolusWizard.insulinAfterConstraints).thenReturn(0.0)
         whenever(constraintChecker.applyBolusConstraints(any())).thenAnswer { invocation ->
             val obj = invocation.getArgument(0) as ConstraintObject<Double>
-            obj.setIfSmaller(0.0, "Pump is suspended", this)
+            obj.setIfSmaller(0.0, "Pump is suspended", this@PebbleCommandProcessorTest)
             obj
         }
 
@@ -309,8 +310,7 @@ class PebbleCommandProcessorTest {
     }
 
     @Test
-    fun testSnoozeAlarm_callsUiInteraction() {
-
+    fun testSnoozeAlarm_callsUiInteraction() = runTest {
         val controllerUuid = UUID.randomUUID()
         val dict = PebbleDictionary()
         dict.addInt32(PebbleKeys.KEY_CMD_TYPE, 5) // SNOOZE_ALARM
@@ -325,7 +325,7 @@ class PebbleCommandProcessorTest {
     }
 
     @Test
-    fun testCancelActiveBolus_callsStopBolusDelivering() {
+    fun testCancelActiveBolus_callsStopBolusDelivering() = runTest {
         val controllerUuid = UUID.randomUUID()
         val dict = PebbleDictionary()
         dict.addInt32(PebbleKeys.KEY_CMD_TYPE, 6) // CANCEL_ACTIVE_BOLUS
@@ -340,7 +340,7 @@ class PebbleCommandProcessorTest {
     }
 
     @Test
-    fun testCancelActiveTempTarget_callsPersistenceLayer() {
+    fun testCancelActiveTempTarget_callsPersistenceLayer() = runTest {
         val controllerUuid = UUID.randomUUID()
         val dict = PebbleDictionary()
         dict.addInt32(PebbleKeys.KEY_CMD_TYPE, 4) // CANCEL_ACTIVE_TEMP_TARGET
@@ -355,10 +355,11 @@ class PebbleCommandProcessorTest {
     }
 
     @Test
-    fun testSetTempTarget_presetEatingSoon_looksUpPreferences() {
+    fun testSetTempTarget_presetEatingSoon_looksUpPreferences() = runTest {
         val controllerUuid = UUID.randomUUID()
-        whenever(preferences.get(eq(IntKey.OverviewEatingSoonDuration))).thenReturn(45)
-        whenever(preferences.get(eq(UnitDoubleKey.OverviewEatingSoonTarget))).thenReturn(90.0)
+        whenever(preferences.get(eq(StringNonKey.TempTargetPresets))).thenReturn(
+            """[{"id":"eatingsoon","reason":"Eating Soon","targetValue":90.0,"duration":2700000,"isDeletable":false}]"""
+        )
         whenever(profileUtil.convertToMgdlDetect(90.0)).thenReturn(90.0)
         whenever(profileUtil.fromMgdlToUnits(90.0, GlucoseUnit.MGDL)).thenReturn(90.0)
 
@@ -384,11 +385,12 @@ class PebbleCommandProcessorTest {
     }
 
     @Test
-    fun testSetTempTarget_mgdlTargetWithMmolProfile_usesDetectAndLogsInProfileUnits() {
+    fun testSetTempTarget_mgdlTargetWithMmolProfile_usesDetectAndLogsInProfileUnits() = runTest {
         val controllerUuid = UUID.randomUUID()
         whenever(profileFunction.getUnits()).thenReturn(GlucoseUnit.MMOL)
-        whenever(preferences.get(eq(IntKey.OverviewEatingSoonDuration))).thenReturn(45)
-        whenever(preferences.get(eq(UnitDoubleKey.OverviewEatingSoonTarget))).thenReturn(90.0)
+        whenever(preferences.get(eq(StringNonKey.TempTargetPresets))).thenReturn(
+            """[{"id":"eatingsoon","reason":"Eating Soon","targetValue":90.0,"duration":2700000,"isDeletable":false}]"""
+        )
         whenever(profileUtil.convertToMgdlDetect(90.0)).thenReturn(90.0)
         whenever(profileUtil.fromMgdlToUnits(90.0, GlucoseUnit.MMOL)).thenReturn(5.0)
 
@@ -410,4 +412,27 @@ class PebbleCommandProcessorTest {
         assertEquals(ValueWithUnit.Mmoll(5.0), listCaptor.firstValue[1])
     }
 
+    @Test
+    fun testSetECarbs_logsECarbsViaSuspendCommandQueue() = runTest {
+        val controllerUuid = UUID.randomUUID()
+        val dict = PebbleDictionary().apply {
+            addInt32(PebbleKeys.KEY_CMD_TYPE, 7) // SET_ECARBS
+            addInt32(PebbleKeys.KEY_TRANS_ID, 501)
+            addInt32(PebbleKeys.KEY_CARBS, 35)
+            addInt32(PebbleKeys.KEY_DURATION, 2)
+            addInt32(PebbleKeys.KEY_CARB_TIME_OFFSET, 15)
+        }
+
+        processor.processCommand(context, controllerUuid, 501, dict)
+
+        val bolusCaptor = argumentCaptor<DetailedBolusInfo>()
+        verify(commandQueue).bolus(bolusCaptor.capture())
+        assertEquals(35.0, bolusCaptor.firstValue.carbs)
+        assertEquals(2 * 3600000L, bolusCaptor.firstValue.carbsDuration)
+        assertEquals(1000000L + 15 * 60000L, bolusCaptor.firstValue.carbsTimestamp)
+
+        val captor = argumentCaptor<PebbleDictionary>()
+        verify(transport).sendData(eq(context), eq(controllerUuid), captor.capture())
+        assertEquals(0, captor.firstValue.getInteger(PebbleKeys.KEY_STATUS_CODE)?.toInt())
+    }
 }

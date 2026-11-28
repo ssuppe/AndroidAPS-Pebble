@@ -18,29 +18,29 @@ import app.aaps.core.interfaces.plugin.ActivePlugin
 import app.aaps.core.interfaces.profile.ProfileFunction
 import app.aaps.core.interfaces.profile.ProfileUtil
 import app.aaps.core.interfaces.pump.DetailedBolusInfo
-import app.aaps.core.interfaces.queue.Callback
 import app.aaps.core.interfaces.queue.CommandQueue
 import app.aaps.core.interfaces.resources.ResourceHelper
+import app.aaps.core.interfaces.tempTargets.ttDurationMinutes
+import app.aaps.core.interfaces.tempTargets.ttTargetMgdl
 import app.aaps.core.interfaces.ui.UiInteraction
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.interfaces.utils.DecimalFormatter
-import app.aaps.core.keys.IntKey
-import app.aaps.core.keys.UnitDoubleKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.objects.constraints.ConstraintObject
 import app.aaps.core.objects.extensions.valueToUnits
 import app.aaps.core.objects.wizard.BolusWizard
 import com.getpebble.android.kit.util.PebbleDictionary
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
 import java.util.UUID
 import java.util.concurrent.TimeUnit
-import javax.inject.Inject
-import javax.inject.Provider
-import javax.inject.Singleton
 import kotlin.math.abs
 
-@Singleton
-class PebbleCommandProcessor @Inject constructor(
-    private val bolusWizardProvider: Provider<BolusWizard>,
+@SingleIn(AppScope::class)
+@Inject
+class PebbleCommandProcessor(
+    private val bolusWizardProvider: () -> BolusWizard,
     private val constraintChecker: ConstraintsChecker,
     private val activePlugin: ActivePlugin,
     private val persistenceLayer: PersistenceLayer,
@@ -61,7 +61,7 @@ class PebbleCommandProcessor @Inject constructor(
     private var lastBolusWizard: BolusWizard? = null
     private var lastTransId: Int = -1
 
-    fun processCommand(context: Context, controllerUuid: UUID, transactionId: Int, dict: PebbleDictionary) {
+    suspend fun processCommand(context: Context, controllerUuid: UUID, transactionId: Int, dict: PebbleDictionary) {
         val cmdTypeInt = dict.getInteger(PebbleKeys.KEY_CMD_TYPE)?.toInt() ?: return
         aapsLogger.debug(LTag.PEBBLE, "PebbleCommandProcessor: Received command code: {} for transId: {}", cmdTypeInt, transactionId)
 
@@ -77,7 +77,7 @@ class PebbleCommandProcessor @Inject constructor(
         }
     }
 
-    private fun handleCalculateBolus(context: Context, controllerUuid: UUID, transactionId: Int, dict: PebbleDictionary) {
+    private suspend fun handleCalculateBolus(context: Context, controllerUuid: UUID, transactionId: Int, dict: PebbleDictionary) {
         if (!activePlugin.activePump.isInitialized()) {
             sendErrorResponse(context, controllerUuid, transactionId, 1, "Pump not available")
             return
@@ -92,23 +92,21 @@ class PebbleCommandProcessor @Inject constructor(
             return
         }
 
-
         val carbsAfterConstraints = constraintChecker.applyCarbsConstraints(ConstraintObject(carbsInput, aapsLogger)).value()
         val bgValue = if (rawBgInput != null) {
             if (profileFunction.getUnits() == GlucoseUnit.MMOL) {
-                if (rawBgInput >= 35) rawBgInput * GlucoseUnit.MGDL_TO_MMOLL else rawBgInput
+                if (rawBgInput >= 35) rawBgInput * Constants.MGDL_TO_MMOLL else rawBgInput
             } else {
-                if (rawBgInput < 35) rawBgInput * GlucoseUnit.MMOLL_TO_MGDL else rawBgInput
+                if (rawBgInput < 35) rawBgInput * Constants.MMOLL_TO_MGDL else rawBgInput
             }
         } else {
             iobCobCalculator.ads.actualBg()?.valueToUnits(profileFunction.getUnits()) ?: 100.0
         }
 
-
         val cobInfo = iobCobCalculator.getCobInfo("PebbleCommandProcessor")
         val cob = cobInfo.displayCob ?: 0.0
 
-        val wizard = bolusWizardProvider.get().doCalc(
+        val wizard = bolusWizardProvider().doCalc(
             profile = profile,
             profileName = profileFunction.getProfileName(),
             tempTarget = persistenceLayer.getTemporaryTargetActiveAt(dateUtil.now()),
@@ -150,7 +148,7 @@ class PebbleCommandProcessor @Inject constructor(
         transport.sendData(context, controllerUuid, response)
     }
 
-    private fun handleConfirmBolus(context: Context, controllerUuid: UUID, transactionId: Int, dict: PebbleDictionary) {
+    private suspend fun handleConfirmBolus(context: Context, controllerUuid: UUID, transactionId: Int, dict: PebbleDictionary) {
         if (!activePlugin.activePump.isInitialized()) {
             sendErrorResponse(context, controllerUuid, transactionId, 2, "Pump not available")
             return
@@ -191,23 +189,23 @@ class PebbleCommandProcessor @Inject constructor(
         transport.sendData(context, controllerUuid, response)
     }
 
-    private fun handleSetTempTarget(context: Context, controllerUuid: UUID, transactionId: Int, dict: PebbleDictionary) {
+    private suspend fun handleSetTempTarget(context: Context, controllerUuid: UUID, transactionId: Int, dict: PebbleDictionary) {
         val presetType = dict.getInteger(PebbleKeys.KEY_PRESET_TYPE)?.toInt() ?: 0
         var duration = 0
         var targetBg = 100.0
 
         when (presetType) {
             1 -> { // EATING_SOON
-                duration = preferences.get(IntKey.OverviewEatingSoonDuration)
-                targetBg = preferences.get(UnitDoubleKey.OverviewEatingSoonTarget)
+                duration = preferences.ttDurationMinutes(TT.Reason.EATING_SOON)
+                targetBg = preferences.ttTargetMgdl(TT.Reason.EATING_SOON)
             }
             2 -> { // ACTIVITY
-                duration = preferences.get(IntKey.OverviewActivityDuration)
-                targetBg = preferences.get(UnitDoubleKey.OverviewActivityTarget)
+                duration = preferences.ttDurationMinutes(TT.Reason.ACTIVITY)
+                targetBg = preferences.ttTargetMgdl(TT.Reason.ACTIVITY)
             }
             3 -> { // HYPO
-                duration = preferences.get(IntKey.OverviewHypoDuration)
-                targetBg = preferences.get(UnitDoubleKey.OverviewHypoTarget)
+                duration = preferences.ttDurationMinutes(TT.Reason.HYPOGLYCEMIA)
+                targetBg = preferences.ttTargetMgdl(TT.Reason.HYPOGLYCEMIA)
             }
             4 -> { // CANCEL
                 cancelTempTarget()
@@ -242,24 +240,24 @@ class PebbleCommandProcessor @Inject constructor(
                 ValueWithUnit.fromGlucoseUnit(displayTarget, units),
                 ValueWithUnit.Minute(duration)
             )
-        ).subscribe()
+        )
 
         sendSuccessResponse(context, controllerUuid, transactionId, 3, "Temp Target Set")
     }
 
-    private fun handleCancelTempTarget(context: Context, controllerUuid: UUID, transactionId: Int) {
+    private suspend fun handleCancelTempTarget(context: Context, controllerUuid: UUID, transactionId: Int) {
         cancelTempTarget()
         sendSuccessResponse(context, controllerUuid, transactionId, 4, "Temp Target Cancelled")
     }
 
-    private fun cancelTempTarget() {
+    private suspend fun cancelTempTarget() {
         persistenceLayer.cancelCurrentTemporaryTargetIfAny(
             timestamp = dateUtil.now(),
             action = Action.CANCEL_TT,
             source = Sources.Wear,
             note = null,
             listValues = listOf(ValueWithUnit.TETTReason(TT.Reason.WEAR))
-        ).subscribe()
+        )
     }
 
     private fun handleSnoozeAlarm(context: Context, controllerUuid: UUID, transactionId: Int) {
@@ -272,7 +270,7 @@ class PebbleCommandProcessor @Inject constructor(
         sendSuccessResponse(context, controllerUuid, transactionId, 6, "Bolus Stopped")
     }
 
-    private fun handleSetECarbs(context: Context, controllerUuid: UUID, transactionId: Int, dict: PebbleDictionary) {
+    private suspend fun handleSetECarbs(context: Context, controllerUuid: UUID, transactionId: Int, dict: PebbleDictionary) {
         val carbs = dict.getInteger(PebbleKeys.KEY_CARBS)?.toInt() ?: 0
         val durationHours = dict.getInteger(PebbleKeys.KEY_DURATION)?.toInt() ?: 3
         val timeOffsetMins = dict.getInteger(PebbleKeys.KEY_CARB_TIME_OFFSET)?.toInt() ?: 0
@@ -284,13 +282,11 @@ class PebbleCommandProcessor @Inject constructor(
             this.carbsTimestamp = eventTime
         }
 
-        commandQueue.bolus(detailedBolusInfo, object : Callback() {
-            override fun run() {}
-        })
+        commandQueue.bolus(detailedBolusInfo)
         sendSuccessResponse(context, controllerUuid, transactionId, 7, "eCarbs Logged")
     }
 
-    private fun doBolus(amount: Double, carbs: Int, carbsTime: Long) {
+    private suspend fun doBolus(amount: Double, carbs: Int, carbsTime: Long) {
         val detailedBolusInfo = DetailedBolusInfo().apply {
             this.insulin = amount
             this.carbs = carbs.toDouble()
@@ -304,9 +300,7 @@ class PebbleCommandProcessor @Inject constructor(
                 ValueWithUnit.Gram(carbs).takeIf { carbs != 0 }
             )
         )
-        commandQueue.bolus(detailedBolusInfo, object : Callback() {
-            override fun run() {}
-        })
+        commandQueue.bolus(detailedBolusInfo)
     }
 
     private fun sendSuccessResponse(context: Context, controllerUuid: UUID, transactionId: Int, cmdType: Int, message: String) {

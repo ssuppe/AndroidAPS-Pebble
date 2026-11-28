@@ -1,7 +1,7 @@
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.ksp)
-    id("kotlin-android")
+    alias(libs.plugins.compose.compiler)
+    alias(libs.plugins.metro)
     id("android-module-dependencies")
     id("test-module-dependencies")
     id("jacoco-module-dependencies")
@@ -9,9 +9,6 @@ plugins {
 
 android {
     namespace = "app.aaps.plugins.pebble"
-    buildFeatures {
-        dataBinding = true
-    }
 }
 
 dependencies {
@@ -21,13 +18,14 @@ dependencies {
     implementation(project(":core:data"))
     implementation(project(":shared:impl"))
     implementation(project(":core:ui"))
+    implementation(libs.androidx.preference)
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.material3)
     implementation("com.getpebble:pebblekit:4.0.1")
 
     testImplementation(libs.org.junit.jupiter.api)
     testRuntimeOnly(libs.org.junit.jupiter.engine)
     testImplementation(libs.org.mockito.kotlin)
+    testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(project(":shared:tests"))
-
-    ksp(libs.com.google.dagger.compiler)
-    ksp(libs.com.google.dagger.android.processor)
 }

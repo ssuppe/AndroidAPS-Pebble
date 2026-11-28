@@ -1,17 +1,33 @@
 package app.aaps.plugins.pebble
 
+import android.content.Context
 import android.content.SharedPreferences
-import java.util.UUID
+import androidx.preference.PreferenceManager
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
-import javax.inject.Inject
-import javax.inject.Singleton
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import java.util.UUID
 
-@Singleton
-class TargetUuidProvider @Inject constructor(
+@SingleIn(AppScope::class)
+class TargetUuidProvider(
     private val prefs: SharedPreferences,
     private val aapsLogger: AAPSLogger
 ) {
+    @Inject
+    constructor(
+        context: Context,
+        aapsLogger: AAPSLogger
+    ) : this(PreferenceManager.getDefaultSharedPreferences(context), aapsLogger)
+
+    fun registerOnUuidChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+    }
+
+    fun unregisterOnUuidChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        prefs.unregisterOnSharedPreferenceChangeListener(listener)
+    }
     fun getTargetUuid(): UUID {
         val uuidString = prefs.getString(PREF_PEBBLE_UUID, DEFAULT_UUID_STRING)
         return try {
