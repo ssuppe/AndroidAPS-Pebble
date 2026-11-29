@@ -154,26 +154,40 @@ class PebblePlugin(
         super.onStop()
     }
 
-    suspend fun onWatchMessage(watchappUuid: UUID, data: Map<UInt, PebbleDictionaryItem>) {
+    fun onWatchMessage(watchappUuid: UUID, data: Map<UInt, PebbleDictionaryItem>): Boolean {
+        if (!isEnabled()) {
+            aapsLogger.debug(LTag.PEBBLE, "PebblePlugin: Ignoring watch message while plugin is disabled")
+            return false
+        }
         val controllerUuid = uuidProvider.getControllerUuid()
         if (watchappUuid != controllerUuid) {
-            aapsLogger.debug(LTag.PEBBLE, "PebblePlugin: Ignoring message for non-controller UUID {}", watchappUuid)
-            return
+            aapsLogger.debug(LTag.PEBBLE, "PebblePlugin: Ignoring message for non-controller UUID $watchappUuid")
+            return false
         }
-        try {
-            commandProcessor.processCommand(controllerUuid, data)
-        } catch (e: Exception) {
-            aapsLogger.error(LTag.PEBBLE, "PebblePlugin: Error processing watch command", e)
-            fabricPrivacy.logException(e)
+        val activeScope = scope ?: return false
+        activeScope.launch {
+            try {
+                commandProcessor.processCommand(controllerUuid, data)
+            } catch (e: Exception) {
+                aapsLogger.error(LTag.PEBBLE, "PebblePlugin: Error processing watch command", e)
+                fabricPrivacy.logException(e)
+            }
         }
+        return true
     }
 
-    suspend fun onWatchAppOpened(watchappUuid: UUID) {
+    fun onWatchAppOpened(watchappUuid: UUID) {
+        if (!isEnabled()) {
+            aapsLogger.debug(LTag.PEBBLE, "PebblePlugin: Ignoring onWatchAppOpened while plugin is disabled")
+            return
+        }
         val watchfaceUuid = uuidProvider.getTargetUuid()
         val controllerUuid = uuidProvider.getControllerUuid()
         if (watchappUuid == watchfaceUuid || watchappUuid == controllerUuid) {
-            aapsLogger.info(LTag.PEBBLE, "PebblePlugin: Watchapp {} opened; pushing fresh telemetry/settings", watchappUuid)
-            sendData(targetOverride = watchappUuid)
+            aapsLogger.info(LTag.PEBBLE, "PebblePlugin: Watchapp $watchappUuid opened; pushing fresh telemetry/settings")
+            scope?.launch {
+                sendData(targetOverride = watchappUuid)
+            }
         }
     }
 

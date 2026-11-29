@@ -8,7 +8,6 @@ import io.rebble.pebblekit2.client.BasePebbleListenerService
 import io.rebble.pebblekit2.common.model.PebbleDictionaryItem
 import io.rebble.pebblekit2.common.model.ReceiveResult
 import io.rebble.pebblekit2.common.model.WatchIdentifier
-import kotlinx.coroutines.launch
 import java.util.UUID
 
 class PebbleListenerService : BasePebbleListenerService() {
@@ -27,19 +26,17 @@ class PebbleListenerService : BasePebbleListenerService() {
         data: Map<UInt, PebbleDictionaryItem>,
         watch: WatchIdentifier
     ): ReceiveResult {
-        aapsLogger.info(LTag.PEBBLE, "PebbleListenerService: onMessageReceived for UUID {} from watch {}", watchappUUID, watch)
-        pebblePlugin.onWatchMessage(watchappUUID, data)
-        return ReceiveResult.Ack
+        aapsLogger.info(LTag.PEBBLE, "PebbleListenerService: onMessageReceived for UUID $watchappUUID from watch $watch")
+        val accepted = pebblePlugin.onWatchMessage(watchappUUID, data)
+        return if (accepted) ReceiveResult.Ack else ReceiveResult.Nack
     }
 
     override fun onAppOpened(watchappUUID: UUID, watch: WatchIdentifier) {
-        aapsLogger.info(LTag.PEBBLE, "PebbleListenerService: onAppOpened for UUID {} on watch {}", watchappUUID, watch)
-        coroutineScope.launch {
-            pebblePlugin.onWatchAppOpened(watchappUUID)
-        }
+        aapsLogger.info(LTag.PEBBLE, "PebbleListenerService: onAppOpened for UUID $watchappUUID on watch $watch")
+        pebblePlugin.onWatchAppOpened(watchappUUID)
     }
 
     override fun onAppClosed(watchappUUID: UUID, watch: WatchIdentifier) {
-        aapsLogger.debug(LTag.PEBBLE, "PebbleListenerService: onAppClosed for UUID {} on watch {}", watchappUUID, watch)
+        aapsLogger.debug(LTag.PEBBLE, "PebbleListenerService: onAppClosed for UUID $watchappUUID on watch $watch")
     }
 }
