@@ -13,10 +13,12 @@ To preserve watchface battery life and memory while enabling secure, fast bi-dir
 | App / Channel | Preference Key | Default UUID | Direction | Purpose |
 | :--- | :--- | :--- | :--- | :--- |
 | **Watchface Telemetry** | `pebble_app_uuid` | `54D3008F-E144-4712-B201-24BC515C40BA` | AAPS $\rightarrow$ Watch (Passive) | Continuous BG, IOB, COB, Basal, and 36-point history graph updates. |
-| **Controller App** | `pebble_controller_uuid` | `A1B2C3D4-E5F6-7A8B-9C0D-1E2F3A4B5C6D` | Watch $\leftrightarrow$ AAPS (Bi-directional) | Bolus calculation, bolus confirmation/delivery, temp targets, alarm mute, stop bolus, eCarbs. |
+| **Controller App** | `pebble_controller_uuid` | `61649763-1EEE-4B93-B838-A87522F90923` | Watch $\leftrightarrow$ AAPS (Bi-directional) | Bolus calculation, bolus confirmation/delivery, temp targets, alarm mute, stop bolus, eCarbs. |
 
 > [!IMPORTANT]
-> The Pebble C app developer must configure the App UUID in `appinfo.json` to match the target channel (`pebble_app_uuid` for watchface UI, or `pebble_controller_uuid` for the command controller UI).
+> The Pebble C app developer must configure the App UUID in `package.json` (`appinfo.json`) to match the target channel (`pebble_app_uuid` for watchface UI, or `pebble_controller_uuid` for the command controller UI).
+>
+> **PebbleKit Android 2 Transport**: AAPS uses `io.rebble.pebblekit2:client:1.3.2` (`PebbleListenerService` bound via `io.rebble.pebblekit2.RECEIVE_DATA_FROM_WATCH` and `DefaultPebbleSender`). Watchapps MUST NOT bundle PebbleKit JS (PKJS / Clay) — CoreApp routes AppMessage exclusively to PKJS when present — and SHOULD declare `"companionApp": { "android": { "apps": [{ "package": "info.nightscout.androidaps" }] } }` in `package.json`.
 
 ---
 
@@ -40,6 +42,7 @@ To preserve watchface battery life and memory while enabling secure, fast bi-dir
 | `HIGH_TARGET` | `11` | `Int32` | Target high mark threshold in mg/dL (e.g. `180`) |
 | `UNITS` | `12` | `Int32` | User glucose units (`0` = mg/dL, `1` = mmol/L) |
 | `KEY_PERCENTAGE` | `30` | `Int32` | Current AAPS Overview bolus percentage preference (e.g. `100`) |
+| `KEY_QUICK_BOLUS_INCREMENT` | `33` | `Int32` | Quick Bolus increment in tenths of a unit (`1`..`10`, default `5` = `0.5 U`) |
 
 ---
 

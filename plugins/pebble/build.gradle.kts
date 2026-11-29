@@ -21,7 +21,7 @@ dependencies {
     implementation(libs.androidx.preference)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.material3)
-    implementation("com.getpebble:pebblekit:4.0.1")
+    implementation("io.rebble.pebblekit2:client:1.3.2")
 
     testImplementation(libs.org.junit.jupiter.api)
     testRuntimeOnly(libs.org.junit.jupiter.engine)

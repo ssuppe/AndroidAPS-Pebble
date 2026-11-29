@@ -1,6 +1,5 @@
 package app.aaps.plugins.pebble
 
-import android.content.Context
 import app.aaps.core.data.configuration.Constants
 import app.aaps.core.data.model.GlucoseUnit
 import app.aaps.core.data.model.TT
@@ -29,10 +28,10 @@ import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.objects.constraints.ConstraintObject
 import app.aaps.core.objects.extensions.valueToUnits
 import app.aaps.core.objects.wizard.BolusWizard
-import com.getpebble.android.kit.util.PebbleDictionary
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import io.rebble.pebblekit2.common.model.PebbleDictionaryItem
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -61,34 +60,45 @@ class PebbleCommandProcessor(
     private var lastBolusWizard: BolusWizard? = null
     private var lastTransId: Int = -1
 
-    suspend fun processCommand(context: Context, controllerUuid: UUID, transactionId: Int, dict: PebbleDictionary) {
-        val cmdTypeInt = dict.getInteger(PebbleKeys.KEY_CMD_TYPE)?.toInt() ?: return
+    private fun Map<UInt, PebbleDictionaryItem>.getInt(key: Int): Int? = when (val item = this[key.toUInt()]) {
+        is PebbleDictionaryItem.Int32  -> item.value
+        is PebbleDictionaryItem.Int16  -> item.value.toInt()
+        is PebbleDictionaryItem.Int8   -> item.value.toInt()
+        is PebbleDictionaryItem.UInt32 -> item.value.toInt()
+        is PebbleDictionaryItem.UInt16 -> item.value.toInt()
+        is PebbleDictionaryItem.UInt8  -> item.value.toInt()
+        else                           -> null
+    }
+
+    suspend fun processCommand(controllerUuid: UUID, dict: Map<UInt, PebbleDictionaryItem>) {
+        val cmdTypeInt = dict.getInt(PebbleKeys.KEY_CMD_TYPE) ?: return
+        val transactionId = dict.getInt(PebbleKeys.KEY_TRANS_ID) ?: 0
         aapsLogger.debug(LTag.PEBBLE, "PebbleCommandProcessor: Received command code: {} for transId: {}", cmdTypeInt, transactionId)
 
         when (cmdTypeInt) {
-            1 -> handleCalculateBolus(context, controllerUuid, transactionId, dict)
-            2 -> handleConfirmBolus(context, controllerUuid, transactionId, dict)
-            3 -> handleSetTempTarget(context, controllerUuid, transactionId, dict)
-            4 -> handleCancelTempTarget(context, controllerUuid, transactionId)
-            5 -> handleSnoozeAlarm(context, controllerUuid, transactionId)
-            6 -> handleCancelActiveBolus(context, controllerUuid, transactionId)
-            7 -> handleSetECarbs(context, controllerUuid, transactionId, dict)
+            1 -> handleCalculateBolus(controllerUuid, transactionId, dict)
+            2 -> handleConfirmBolus(controllerUuid, transactionId, dict)
+            3 -> handleSetTempTarget(controllerUuid, transactionId, dict)
+            4 -> handleCancelTempTarget(controllerUuid, transactionId)
+            5 -> handleSnoozeAlarm(controllerUuid, transactionId)
+            6 -> handleCancelActiveBolus(controllerUuid, transactionId)
+            7 -> handleSetECarbs(controllerUuid, transactionId, dict)
             else -> aapsLogger.warn(LTag.PEBBLE, "PebbleCommandProcessor: Unknown command type {}", cmdTypeInt)
         }
     }
 
-    private suspend fun handleCalculateBolus(context: Context, controllerUuid: UUID, transactionId: Int, dict: PebbleDictionary) {
+    private suspend fun handleCalculateBolus(controllerUuid: UUID, transactionId: Int, dict: Map<UInt, PebbleDictionaryItem>) {
         if (!activePlugin.activePump.isInitialized()) {
-            sendErrorResponse(context, controllerUuid, transactionId, 1, "Pump not available")
+            sendErrorResponse(controllerUuid, transactionId, 1, "Pump not available")
             return
         }
 
-        val carbsInput = dict.getInteger(PebbleKeys.KEY_CARBS)?.toInt() ?: 0
-        val percentage = dict.getInteger(PebbleKeys.KEY_PERCENTAGE)?.toInt() ?: 100
-        val rawBgInput = dict.getInteger(PebbleKeys.KEY_BG)?.toDouble()
+        val carbsInput = dict.getInt(PebbleKeys.KEY_CARBS) ?: 0
+        val percentage = dict.getInt(PebbleKeys.KEY_PERCENTAGE) ?: 100
+        val rawBgInput = dict.getInt(PebbleKeys.KEY_BG)?.toDouble()
 
         val profile = profileFunction.getProfile() ?: run {
-            sendErrorResponse(context, controllerUuid, transactionId, 1, "No active profile")
+            sendErrorResponse(controllerUuid, transactionId, 1, "No active profile")
             return
         }
 
@@ -128,37 +138,37 @@ class PebbleCommandProcessor(
         lastBolusWizard = wizard
         lastTransId = transactionId
 
-        val response = PebbleDictionary().apply {
-            addInt32(PebbleKeys.KEY_CMD_TYPE, 1)
-            addInt32(PebbleKeys.KEY_TRANS_ID, transactionId)
-            if (wizard.insulinAfterConstraints <= 0.0 && wizard.calculatedTotalInsulin > 0.0) {
-                val constraintObject = ConstraintObject(wizard.calculatedTotalInsulin, aapsLogger)
-                constraintChecker.applyBolusConstraints(constraintObject)
-                val reasons = constraintObject.getMostLimitedReasons()
-                addInt32(PebbleKeys.KEY_STATUS_CODE, 2) // ERROR
-                addString(PebbleKeys.KEY_MESSAGE, if (reasons.isNotBlank()) reasons else "Bolus constrained to 0 U")
-            } else {
-                addInt32(PebbleKeys.KEY_STATUS_CODE, 1) // PENDING_CONFIRMATION
-                addInt32(PebbleKeys.KEY_CALC_RESULT, kotlin.math.round(wizard.insulinAfterConstraints * 100.0).toInt())
-                addInt32(PebbleKeys.KEY_PERCENTAGE, wizard.percentageCorrection)
-                addString(PebbleKeys.KEY_MESSAGE, "Calculated: " + decimalFormatter.to2Decimal(wizard.insulinAfterConstraints) + " U")
-            }
+        val response = mutableMapOf<UInt, PebbleDictionaryItem>(
+            PebbleKeys.KEY_CMD_TYPE.toUInt() to PebbleDictionaryItem.Int32(1),
+            PebbleKeys.KEY_TRANS_ID.toUInt() to PebbleDictionaryItem.Int32(transactionId)
+        )
+        if (wizard.insulinAfterConstraints <= 0.0 && wizard.calculatedTotalInsulin > 0.0) {
+            val constraintObject = ConstraintObject(wizard.calculatedTotalInsulin, aapsLogger)
+            constraintChecker.applyBolusConstraints(constraintObject)
+            val reasons = constraintObject.getMostLimitedReasons()
+            response[PebbleKeys.KEY_STATUS_CODE.toUInt()] = PebbleDictionaryItem.Int32(2) // ERROR
+            response[PebbleKeys.KEY_MESSAGE.toUInt()] = PebbleDictionaryItem.Text(if (reasons.isNotBlank()) reasons else "Bolus constrained to 0 U")
+        } else {
+            response[PebbleKeys.KEY_STATUS_CODE.toUInt()] = PebbleDictionaryItem.Int32(1) // PENDING_CONFIRMATION
+            response[PebbleKeys.KEY_CALC_RESULT.toUInt()] = PebbleDictionaryItem.Int32(kotlin.math.round(wizard.insulinAfterConstraints * 100.0).toInt())
+            response[PebbleKeys.KEY_PERCENTAGE.toUInt()] = PebbleDictionaryItem.Int32(wizard.percentageCorrection)
+            response[PebbleKeys.KEY_MESSAGE.toUInt()] = PebbleDictionaryItem.Text("Calculated: " + decimalFormatter.to2Decimal(wizard.insulinAfterConstraints) + " U")
         }
 
-        transport.sendData(context, controllerUuid, response)
+        transport.sendData(controllerUuid, response)
     }
 
-    private suspend fun handleConfirmBolus(context: Context, controllerUuid: UUID, transactionId: Int, dict: PebbleDictionary) {
+    private suspend fun handleConfirmBolus(controllerUuid: UUID, transactionId: Int, dict: Map<UInt, PebbleDictionaryItem>) {
         if (!activePlugin.activePump.isInitialized()) {
-            sendErrorResponse(context, controllerUuid, transactionId, 2, "Pump not available")
+            sendErrorResponse(controllerUuid, transactionId, 2, "Pump not available")
             return
         }
 
-        val insulinRaw = dict.getInteger(PebbleKeys.KEY_INSULIN_AMOUNT)?.toDouble() ?: 0.0
+        val insulinRaw = dict.getInt(PebbleKeys.KEY_INSULIN_AMOUNT)?.toDouble() ?: 0.0
 
         val amount = insulinRaw / 100.0
-        val carbs = dict.getInteger(PebbleKeys.KEY_CARBS)?.toInt() ?: 0
-        val carbTimeOffset = dict.getInteger(PebbleKeys.KEY_CARB_TIME_OFFSET)?.toInt() ?: 0
+        val carbs = dict.getInt(PebbleKeys.KEY_CARBS) ?: 0
+        val carbTimeOffset = dict.getInt(PebbleKeys.KEY_CARB_TIME_OFFSET) ?: 0
 
         val bolusStep = activePlugin.activePump.pumpDescription.bolusStep
         val constraintObject = ConstraintObject(amount, aapsLogger)
@@ -169,7 +179,7 @@ class PebbleCommandProcessor(
         if (insulinAfterConstraints <= 0.0 || delta > maxAllowedDelta) {
             val reasons = constraintObject.getMostLimitedReasons()
             val errorMsg = if (reasons.isNotBlank()) reasons else "Bolus constraint error"
-            sendErrorResponse(context, controllerUuid, transactionId, 2, errorMsg)
+            sendErrorResponse(controllerUuid, transactionId, 2, errorMsg)
             return
         }
 
@@ -179,18 +189,18 @@ class PebbleCommandProcessor(
 
         lastBolusWizard = null
 
-        val response = PebbleDictionary().apply {
-            addInt32(PebbleKeys.KEY_CMD_TYPE, 2)
-            addInt32(PebbleKeys.KEY_TRANS_ID, transactionId)
-            addInt32(PebbleKeys.KEY_STATUS_CODE, 0) // SUCCESS
-            addString(PebbleKeys.KEY_MESSAGE, "Bolus " + decimalFormatter.to2Decimal(deliverAmount) + " U Sent")
-        }
+        val response = mapOf<UInt, PebbleDictionaryItem>(
+            PebbleKeys.KEY_CMD_TYPE.toUInt() to PebbleDictionaryItem.Int32(2),
+            PebbleKeys.KEY_TRANS_ID.toUInt() to PebbleDictionaryItem.Int32(transactionId),
+            PebbleKeys.KEY_STATUS_CODE.toUInt() to PebbleDictionaryItem.Int32(0),
+            PebbleKeys.KEY_MESSAGE.toUInt() to PebbleDictionaryItem.Text("Bolus " + decimalFormatter.to2Decimal(deliverAmount) + " U Sent")
+        )
 
-        transport.sendData(context, controllerUuid, response)
+        transport.sendData(controllerUuid, response)
     }
 
-    private suspend fun handleSetTempTarget(context: Context, controllerUuid: UUID, transactionId: Int, dict: PebbleDictionary) {
-        val presetType = dict.getInteger(PebbleKeys.KEY_PRESET_TYPE)?.toInt() ?: 0
+    private suspend fun handleSetTempTarget(controllerUuid: UUID, transactionId: Int, dict: Map<UInt, PebbleDictionaryItem>) {
+        val presetType = dict.getInt(PebbleKeys.KEY_PRESET_TYPE) ?: 0
         var duration = 0
         var targetBg = 100.0
 
@@ -209,12 +219,12 @@ class PebbleCommandProcessor(
             }
             4 -> { // CANCEL
                 cancelTempTarget()
-                sendSuccessResponse(context, controllerUuid, transactionId, 3, "Temp Target Cancelled")
+                sendSuccessResponse(controllerUuid, transactionId, 3, "Temp Target Cancelled")
                 return
             }
             else -> { // MANUAL
-                duration = dict.getInteger(PebbleKeys.KEY_DURATION)?.toInt() ?: 30
-                targetBg = dict.getInteger(PebbleKeys.KEY_TEMP_TARGET_BG)?.toDouble() ?: 100.0
+                duration = dict.getInt(PebbleKeys.KEY_DURATION) ?: 30
+                targetBg = dict.getInt(PebbleKeys.KEY_TEMP_TARGET_BG)?.toDouble() ?: 100.0
             }
         }
 
@@ -242,12 +252,12 @@ class PebbleCommandProcessor(
             )
         )
 
-        sendSuccessResponse(context, controllerUuid, transactionId, 3, "Temp Target Set")
+        sendSuccessResponse(controllerUuid, transactionId, 3, "Temp Target Set")
     }
 
-    private suspend fun handleCancelTempTarget(context: Context, controllerUuid: UUID, transactionId: Int) {
+    private suspend fun handleCancelTempTarget(controllerUuid: UUID, transactionId: Int) {
         cancelTempTarget()
-        sendSuccessResponse(context, controllerUuid, transactionId, 4, "Temp Target Cancelled")
+        sendSuccessResponse(controllerUuid, transactionId, 4, "Temp Target Cancelled")
     }
 
     private suspend fun cancelTempTarget() {
@@ -260,20 +270,20 @@ class PebbleCommandProcessor(
         )
     }
 
-    private fun handleSnoozeAlarm(context: Context, controllerUuid: UUID, transactionId: Int) {
+    private suspend fun handleSnoozeAlarm(controllerUuid: UUID, transactionId: Int) {
         uiInteraction.stopAlarm("Muted from Pebble")
-        sendSuccessResponse(context, controllerUuid, transactionId, 5, "Alarm Muted")
+        sendSuccessResponse(controllerUuid, transactionId, 5, "Alarm Muted")
     }
 
-    private fun handleCancelActiveBolus(context: Context, controllerUuid: UUID, transactionId: Int) {
+    private suspend fun handleCancelActiveBolus(controllerUuid: UUID, transactionId: Int) {
         activePlugin.activePump.stopBolusDelivering()
-        sendSuccessResponse(context, controllerUuid, transactionId, 6, "Bolus Stopped")
+        sendSuccessResponse(controllerUuid, transactionId, 6, "Bolus Stopped")
     }
 
-    private suspend fun handleSetECarbs(context: Context, controllerUuid: UUID, transactionId: Int, dict: PebbleDictionary) {
-        val carbs = dict.getInteger(PebbleKeys.KEY_CARBS)?.toInt() ?: 0
-        val durationHours = dict.getInteger(PebbleKeys.KEY_DURATION)?.toInt() ?: 3
-        val timeOffsetMins = dict.getInteger(PebbleKeys.KEY_CARB_TIME_OFFSET)?.toInt() ?: 0
+    private suspend fun handleSetECarbs(controllerUuid: UUID, transactionId: Int, dict: Map<UInt, PebbleDictionaryItem>) {
+        val carbs = dict.getInt(PebbleKeys.KEY_CARBS) ?: 0
+        val durationHours = dict.getInt(PebbleKeys.KEY_DURATION) ?: 3
+        val timeOffsetMins = dict.getInt(PebbleKeys.KEY_CARB_TIME_OFFSET) ?: 0
         val eventTime = dateUtil.now() + (timeOffsetMins * 60000L)
 
         val detailedBolusInfo = DetailedBolusInfo().apply {
@@ -283,7 +293,7 @@ class PebbleCommandProcessor(
         }
 
         commandQueue.bolus(detailedBolusInfo)
-        sendSuccessResponse(context, controllerUuid, transactionId, 7, "eCarbs Logged")
+        sendSuccessResponse(controllerUuid, transactionId, 7, "eCarbs Logged")
     }
 
     private suspend fun doBolus(amount: Double, carbs: Int, carbsTime: Long) {
@@ -303,23 +313,23 @@ class PebbleCommandProcessor(
         commandQueue.bolus(detailedBolusInfo)
     }
 
-    private fun sendSuccessResponse(context: Context, controllerUuid: UUID, transactionId: Int, cmdType: Int, message: String) {
-        val response = PebbleDictionary().apply {
-            addInt32(PebbleKeys.KEY_CMD_TYPE, cmdType)
-            addInt32(PebbleKeys.KEY_TRANS_ID, transactionId)
-            addInt32(PebbleKeys.KEY_STATUS_CODE, 0) // SUCCESS
-            addString(PebbleKeys.KEY_MESSAGE, message)
-        }
-        transport.sendData(context, controllerUuid, response)
+    private suspend fun sendSuccessResponse(controllerUuid: UUID, transactionId: Int, cmdType: Int, message: String) {
+        val response = mapOf<UInt, PebbleDictionaryItem>(
+            PebbleKeys.KEY_CMD_TYPE.toUInt() to PebbleDictionaryItem.Int32(cmdType),
+            PebbleKeys.KEY_TRANS_ID.toUInt() to PebbleDictionaryItem.Int32(transactionId),
+            PebbleKeys.KEY_STATUS_CODE.toUInt() to PebbleDictionaryItem.Int32(0),
+            PebbleKeys.KEY_MESSAGE.toUInt() to PebbleDictionaryItem.Text(message)
+        )
+        transport.sendData(controllerUuid, response)
     }
 
-    private fun sendErrorResponse(context: Context, controllerUuid: UUID, transactionId: Int, cmdType: Int, errorMessage: String) {
-        val response = PebbleDictionary().apply {
-            addInt32(PebbleKeys.KEY_CMD_TYPE, cmdType)
-            addInt32(PebbleKeys.KEY_TRANS_ID, transactionId)
-            addInt32(PebbleKeys.KEY_STATUS_CODE, 2) // ERROR
-            addString(PebbleKeys.KEY_MESSAGE, errorMessage)
-        }
-        transport.sendData(context, controllerUuid, response)
+    private suspend fun sendErrorResponse(controllerUuid: UUID, transactionId: Int, cmdType: Int, errorMessage: String) {
+        val response = mapOf<UInt, PebbleDictionaryItem>(
+            PebbleKeys.KEY_CMD_TYPE.toUInt() to PebbleDictionaryItem.Int32(cmdType),
+            PebbleKeys.KEY_TRANS_ID.toUInt() to PebbleDictionaryItem.Int32(transactionId),
+            PebbleKeys.KEY_STATUS_CODE.toUInt() to PebbleDictionaryItem.Int32(2),
+            PebbleKeys.KEY_MESSAGE.toUInt() to PebbleDictionaryItem.Text(errorMessage)
+        )
+        transport.sendData(controllerUuid, response)
     }
 }

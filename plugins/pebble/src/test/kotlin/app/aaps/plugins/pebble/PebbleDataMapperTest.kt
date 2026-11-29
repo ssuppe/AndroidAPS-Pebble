@@ -1,11 +1,13 @@
 package app.aaps.plugins.pebble
 
+import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.plugins.pebble.data.EnrichedData
-import com.getpebble.android.kit.util.PebbleDictionary
+import io.rebble.pebblekit2.common.model.PebbleDictionaryItem
+import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
-import app.aaps.core.interfaces.logging.AAPSLogger
 import org.mockito.kotlin.mock
 
 class PebbleDataMapperTest {
@@ -18,16 +20,16 @@ class PebbleDataMapperTest {
         val data = EnrichedData(
             bg = 120.0,
             trend = 1,
-            time = 123456789000L // 123456789 seconds in millis
+            time = 123456789000L
         )
 
         val dict = mapper.map(data)
 
-        assertEquals(120, dict.getInteger(PebbleKeys.BG))
-        assertEquals(1.toLong(), dict.getInteger(PebbleKeys.TREND))
-        assertNull(dict.getInteger(PebbleKeys.IOB))
-        assertNull(dict.getInteger(PebbleKeys.COB))
-        assertEquals(123456789L, dict.getInteger(PebbleKeys.TIME))
+        assertEquals(PebbleDictionaryItem.Int32(120), dict[PebbleKeys.BG.toUInt()])
+        assertEquals(PebbleDictionaryItem.Int32(1), dict[PebbleKeys.TREND.toUInt()])
+        assertNull(dict[PebbleKeys.IOB.toUInt()])
+        assertNull(dict[PebbleKeys.COB.toUInt()])
+        assertEquals(PebbleDictionaryItem.Int32(123456789), dict[PebbleKeys.TIME.toUInt()])
     }
 
     @Test
@@ -40,40 +42,11 @@ class PebbleDataMapperTest {
 
         val dict = mapper.map(data)
 
-        assertNull(dict.getInteger(PebbleKeys.BG))
-        assertNull(dict.getInteger(PebbleKeys.TREND))
-        assertNull(dict.getInteger(PebbleKeys.IOB))
-        assertNull(dict.getInteger(PebbleKeys.COB))
-        assertEquals(123456789L, dict.getInteger(PebbleKeys.TIME))
-    }
-
-    @Test
-    fun testEnrichedDataCompilation() {
-        val data = EnrichedData(
-            bg = 120.0,
-            trend = 1,
-            time = 123456789000L,
-            iob = "0.32 U",
-            cob = "0g",
-            basal = "0.90",
-            iobDetail = "(0.02|0.31)",
-            delta = "+3",
-            avgDelta = "+5",
-            history = ByteArray(36) { 0 },
-            lowTarget = 70,
-            highTarget = 180,
-            units = 0
-        )
-        assertEquals("0.32 U", data.iob)
-        assertEquals("0g", data.cob)
-        assertEquals("0.90", data.basal)
-        assertEquals("(0.02|0.31)", data.iobDetail)
-        assertEquals("+3", data.delta)
-        assertEquals("+5", data.avgDelta)
-        assertEquals(36, data.history?.size)
-        assertEquals(70, data.lowTarget)
-        assertEquals(180, data.highTarget)
-        assertEquals(0, data.units)
+        assertNull(dict[PebbleKeys.BG.toUInt()])
+        assertNull(dict[PebbleKeys.TREND.toUInt()])
+        assertNull(dict[PebbleKeys.IOB.toUInt()])
+        assertNull(dict[PebbleKeys.COB.toUInt()])
+        assertEquals(PebbleDictionaryItem.Int32(123456789), dict[PebbleKeys.TIME.toUInt()])
     }
 
     @Test
@@ -92,27 +65,31 @@ class PebbleDataMapperTest {
             history = historyBytes,
             lowTarget = 70,
             highTarget = 180,
-            units = 0
+            units = 0,
+            bolusPercentage = 75,
+            quickBolusIncrement = 5
         )
 
         val dict = mapper.map(data)
 
-        assertEquals(120, dict.getInteger(PebbleKeys.BG))
-        assertEquals(1L, dict.getInteger(PebbleKeys.TREND))
-        assertEquals(123456789L, dict.getInteger(PebbleKeys.TIME))
-        assertEquals("0.32 U", dict.getString(PebbleKeys.IOB))
-        assertEquals("0g", dict.getString(PebbleKeys.COB))
-        assertEquals("0.90", dict.getString(PebbleKeys.BASAL))
-        assertEquals("(0.02|0.31)", dict.getString(PebbleKeys.IOB_DETAIL))
-        assertEquals("+3", dict.getString(PebbleKeys.DELTA))
-        assertEquals("+5", dict.getString(PebbleKeys.AVG_DELTA))
-        assertEquals(70, dict.getInteger(PebbleKeys.LOW_TARGET))
-        assertEquals(180, dict.getInteger(PebbleKeys.HIGH_TARGET))
-        assertEquals(0, dict.getInteger(PebbleKeys.UNITS))
-        
-        val actualHistory = dict.getBytes(PebbleKeys.GLUCOSE_HISTORY)
-        org.junit.jupiter.api.Assertions.assertNotNull(actualHistory)
-        org.junit.jupiter.api.Assertions.assertArrayEquals(historyBytes, actualHistory)
+        assertEquals(PebbleDictionaryItem.Int32(120), dict[PebbleKeys.BG.toUInt()])
+        assertEquals(PebbleDictionaryItem.Int32(1), dict[PebbleKeys.TREND.toUInt()])
+        assertEquals(PebbleDictionaryItem.Int32(123456789), dict[PebbleKeys.TIME.toUInt()])
+        assertEquals(PebbleDictionaryItem.Text("0.32 U"), dict[PebbleKeys.IOB.toUInt()])
+        assertEquals(PebbleDictionaryItem.Text("0g"), dict[PebbleKeys.COB.toUInt()])
+        assertEquals(PebbleDictionaryItem.Text("0.90"), dict[PebbleKeys.BASAL.toUInt()])
+        assertEquals(PebbleDictionaryItem.Text("(0.02|0.31)"), dict[PebbleKeys.IOB_DETAIL.toUInt()])
+        assertEquals(PebbleDictionaryItem.Text("+3"), dict[PebbleKeys.DELTA.toUInt()])
+        assertEquals(PebbleDictionaryItem.Text("+5"), dict[PebbleKeys.AVG_DELTA.toUInt()])
+        assertEquals(PebbleDictionaryItem.Int32(70), dict[PebbleKeys.LOW_TARGET.toUInt()])
+        assertEquals(PebbleDictionaryItem.Int32(180), dict[PebbleKeys.HIGH_TARGET.toUInt()])
+        assertEquals(PebbleDictionaryItem.Int32(0), dict[PebbleKeys.UNITS.toUInt()])
+        assertEquals(PebbleDictionaryItem.Int32(75), dict[PebbleKeys.KEY_PERCENTAGE.toUInt()])
+        assertEquals(PebbleDictionaryItem.Int32(5), dict[PebbleKeys.KEY_QUICK_BOLUS_INCREMENT.toUInt()])
+
+        val actualHistory = (dict[PebbleKeys.GLUCOSE_HISTORY.toUInt()] as? PebbleDictionaryItem.Bytes)?.value
+        assertNotNull(actualHistory)
+        assertArrayEquals(historyBytes, actualHistory)
     }
 
     @Test
@@ -120,47 +97,25 @@ class PebbleDataMapperTest {
         val data = EnrichedData(
             bg = null,
             trend = null,
-            time = 123456789000L,
-            iob = null,
-            cob = null,
-            basal = null,
-            iobDetail = null,
-            delta = null,
-            avgDelta = null,
-            history = null,
-            lowTarget = null,
-            highTarget = null,
-            units = null
+            time = 123456789000L
         )
 
         val dict = mapper.map(data)
 
-        assertNull(dict.getInteger(PebbleKeys.BG))
-        assertNull(dict.getInteger(PebbleKeys.TREND))
-        assertEquals(123456789L, dict.getInteger(PebbleKeys.TIME))
-        assertNull(dict.getString(PebbleKeys.IOB))
-        assertNull(dict.getString(PebbleKeys.COB))
-        assertNull(dict.getString(PebbleKeys.BASAL))
-        assertNull(dict.getString(PebbleKeys.IOB_DETAIL))
-        assertNull(dict.getString(PebbleKeys.DELTA))
-        assertNull(dict.getString(PebbleKeys.AVG_DELTA))
-        assertNull(dict.getBytes(PebbleKeys.GLUCOSE_HISTORY))
-        assertNull(dict.getInteger(PebbleKeys.LOW_TARGET))
-        assertNull(dict.getInteger(PebbleKeys.HIGH_TARGET))
-        assertNull(dict.getInteger(PebbleKeys.UNITS))
-    }
-
-    @Test
-    fun testMap_populatesBolusPercentage() {
-        val data = EnrichedData(
-            bg = 100.0,
-            trend = 0,
-            time = 123456789000L,
-            bolusPercentage = 75
-        )
-
-        val dict = mapper.map(data)
-
-        assertEquals(75, dict.getInteger(PebbleKeys.KEY_PERCENTAGE))
+        assertNull(dict[PebbleKeys.BG.toUInt()])
+        assertNull(dict[PebbleKeys.TREND.toUInt()])
+        assertEquals(PebbleDictionaryItem.Int32(123456789), dict[PebbleKeys.TIME.toUInt()])
+        assertNull(dict[PebbleKeys.IOB.toUInt()])
+        assertNull(dict[PebbleKeys.COB.toUInt()])
+        assertNull(dict[PebbleKeys.BASAL.toUInt()])
+        assertNull(dict[PebbleKeys.IOB_DETAIL.toUInt()])
+        assertNull(dict[PebbleKeys.DELTA.toUInt()])
+        assertNull(dict[PebbleKeys.AVG_DELTA.toUInt()])
+        assertNull(dict[PebbleKeys.GLUCOSE_HISTORY.toUInt()])
+        assertNull(dict[PebbleKeys.LOW_TARGET.toUInt()])
+        assertNull(dict[PebbleKeys.HIGH_TARGET.toUInt()])
+        assertNull(dict[PebbleKeys.UNITS.toUInt()])
+        assertNull(dict[PebbleKeys.KEY_PERCENTAGE.toUInt()])
+        assertNull(dict[PebbleKeys.KEY_QUICK_BOLUS_INCREMENT.toUInt()])
     }
 }

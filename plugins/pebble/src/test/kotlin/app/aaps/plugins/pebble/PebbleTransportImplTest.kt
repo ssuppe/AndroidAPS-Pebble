@@ -1,78 +1,49 @@
 package app.aaps.plugins.pebble
 
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.IntentFilter
-import androidx.core.content.ContextCompat
 import app.aaps.core.interfaces.logging.AAPSLogger
-import com.getpebble.android.kit.Constants
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertSame
+import app.aaps.core.interfaces.logging.LTag
+import io.rebble.pebblekit2.client.PebbleSender
+import io.rebble.pebblekit2.common.model.PebbleDictionaryItem
+import io.rebble.pebblekit2.common.model.TransmissionResult
+import io.rebble.pebblekit2.common.model.WatchIdentifier
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
-import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
 import java.util.UUID
 
 class PebbleTransportImplTest {
 
     private val aapsLogger: AAPSLogger = mock()
-    private val context: Context = mock()
-
-    private data class Registration(
-        val context: Context,
-        val receiver: BroadcastReceiver,
-        val action: String,
-        val flags: Int
-    )
+    private val sender: PebbleSender = mock()
 
     @Test
-    fun testRegisterDataHandler_usesExportedFlagForAndroid14Compatibility() {
-        val registrations = mutableListOf<Registration>()
-        val transport = PebbleTransportImpl(aapsLogger) { ctx, receiver, action, flags ->
-            registrations += Registration(ctx, receiver, action, flags)
-        }
+    fun testSendData_delegatesToPebbleKit2Sender() = runTest {
+        val uuid = UUID.randomUUID()
+        val data = mapOf(PebbleKeys.BG.toUInt() to PebbleDictionaryItem.Int32(120))
+        whenever(sender.sendDataToPebble(eq(uuid), eq(data), anyOrNull()))
+            .thenReturn(mapOf(WatchIdentifier("test") to TransmissionResult.Success))
 
-        val receiver = transport.registerDataHandler(context, UUID.randomUUID()) { _, _ -> }
+        val transport = PebbleTransportImpl(aapsLogger, sender)
+        transport.sendData(uuid, data)
 
-        assertEquals(1, registrations.size)
-        assertSame(context, registrations[0].context)
-        assertSame(receiver, registrations[0].receiver)
-        assertEquals(Constants.INTENT_APP_RECEIVE, registrations[0].action)
-        assertEquals(ContextCompat.RECEIVER_EXPORTED, registrations[0].flags)
-        verify(context, never()).registerReceiver(any(), any<IntentFilter>())
+        verify(sender).sendDataToPebble(eq(uuid), eq(data), anyOrNull())
     }
 
     @Test
-    fun testRegisterAckHandler_usesExportedFlagForAndroid14Compatibility() {
-        val registrations = mutableListOf<Registration>()
-        val transport = PebbleTransportImpl(aapsLogger) { ctx, receiver, action, flags ->
-            registrations += Registration(ctx, receiver, action, flags)
-        }
+    fun testSendData_handlesSenderExceptionGracefully() = runTest {
+        val uuid = UUID.randomUUID()
+        val data = mapOf(PebbleKeys.BG.toUInt() to PebbleDictionaryItem.Int32(120))
+        whenever(sender.sendDataToPebble(any(), any(), anyOrNull()))
+            .thenThrow(RuntimeException("Binder failed"))
 
-        val receiver = transport.registerAckHandler(context, UUID.randomUUID()) { _ -> }
+        val transport = PebbleTransportImpl(aapsLogger, sender)
+        transport.sendData(uuid, data)
 
-        assertEquals(1, registrations.size)
-        assertSame(receiver, registrations[0].receiver)
-        assertEquals(Constants.INTENT_APP_RECEIVE_ACK, registrations[0].action)
-        assertEquals(ContextCompat.RECEIVER_EXPORTED, registrations[0].flags)
-        verify(context, never()).registerReceiver(any(), any<IntentFilter>())
-    }
-
-    @Test
-    fun testRegisterNackHandler_usesExportedFlagForAndroid14Compatibility() {
-        val registrations = mutableListOf<Registration>()
-        val transport = PebbleTransportImpl(aapsLogger) { ctx, receiver, action, flags ->
-            registrations += Registration(ctx, receiver, action, flags)
-        }
-
-        val receiver = transport.registerNackHandler(context, UUID.randomUUID()) { _ -> }
-
-        assertEquals(1, registrations.size)
-        assertSame(receiver, registrations[0].receiver)
-        assertEquals(Constants.INTENT_APP_RECEIVE_NACK, registrations[0].action)
-        assertEquals(ContextCompat.RECEIVER_EXPORTED, registrations[0].flags)
-        verify(context, never()).registerReceiver(any(), any<IntentFilter>())
+        verify(aapsLogger).error(eq(LTag.PEBBLE), any<String>(), any<Throwable>())
     }
 }
