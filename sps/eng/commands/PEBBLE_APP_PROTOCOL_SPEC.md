@@ -22,23 +22,24 @@ To preserve watchface battery life and memory while enabling secure, fast bi-dir
 
 ## 3. Protocol Dictionary & Key Definitions
 
-### 3.1 Passive Telemetry Keys (Watchface Channel: `pebble_app_uuid`)
+### 3.1 Passive Telemetry Keys (Watchface Channel: `pebble_app_uuid`, mirrored to `pebble_controller_uuid` if distinct)
 
 | Key Constant | ID | Type | Description / Example |
 | :--- | :---: | :--- | :--- |
-| `KEY_BG` | `0` | `String` | Current BG string (e.g. `"118"` or `"6.5"`) |
-| `KEY_TIME` | `1` | `Int32` | Last BG reading timestamp (Unix epoch ms) |
-| `KEY_IOB` | `2` | `String` | Total IOB string (e.g. `"2.45 U"`) |
-| `KEY_COB` | `3` | `String` | Total COB string (e.g. `"35g"`) |
-| `KEY_DELTA` | `4` | `String` | 5-min BG delta string (e.g. `"+4"` or `"-0.2"`) |
-| `KEY_TREND` | `5` | `Int32` | TrendArrow enum ordinal (0=NONE, 1=DOUBLE_DOWN, 4=FLAT, 7=DOUBLE_UP, etc.) |
-| `KEY_UNITS` | `6` | `Int32` | User glucose units (`0` = mg/dL, `1` = mmol/L) |
-| `KEY_AVG_DELTA` | `7` | `String` | Short avg delta string (e.g. `"+2"` or `"+0.1"`) |
-| `KEY_BASAL` | `8` | `String` | Current active basal rate string (e.g. `"0.85"`) |
-| `KEY_IOB_DETAIL` | `9` | `String` | Detailed IOB breakdown string `"(BolusIOB|BasalIOB)"` (e.g. `"(1.50|0.95)"`) |
-| `KEY_BG_HISTORY` | `10` | `Byte[]` | 36-byte array of right-aligned scaled BG values (`reading.value / 2`) |
-| `KEY_LOW_LINE` | `11` | `Int32` | Target low mark threshold in mg/dL (e.g. `70`) |
-| `KEY_HIGH_LINE` | `12` | `Int32` | Target high mark threshold in mg/dL (e.g. `180`) |
+| `BG` | `0` | `Int32` | Current BG integer in mg/dL (e.g. `118`) |
+| `TREND` | `1` | `Int32` | `TrendArrow` enum ordinal (`0`=NONE, `1`=DOUBLE_UP, ..., `4`=FLAT, etc.) |
+| `IOB` | `2` | `String` | Total IOB string (e.g. `"2.45 U"`) |
+| `COB` | `3` | `String` | Total COB string (e.g. `"35g"`) |
+| `TIME` | `4` | `Int32` | Timestamp in Unix epoch **seconds** |
+| `BASAL` | `5` | `String` | Current active basal rate string (e.g. `"0.85"`) |
+| `IOB_DETAIL` | `6` | `String` | Detailed IOB breakdown string `"(BolusIOB|BasalIOB)"` (e.g. `"(1.50|0.95)"`) |
+| `DELTA` | `7` | `String` | 5-min BG delta string (e.g. `"+4"` or `"-0.2"`) |
+| `AVG_DELTA` | `8` | `String` | Short avg delta string (e.g. `"+2"` or `"+0.1"`) |
+| `GLUCOSE_HISTORY` | `9` | `Byte[]` | 36-byte array of right-aligned scaled BG values (`reading.value / 2`) |
+| `LOW_TARGET` | `10` | `Int32` | Target low mark threshold in mg/dL (e.g. `70`) |
+| `HIGH_TARGET` | `11` | `Int32` | Target high mark threshold in mg/dL (e.g. `180`) |
+| `UNITS` | `12` | `Int32` | User glucose units (`0` = mg/dL, `1` = mmol/L) |
+| `KEY_PERCENTAGE` | `30` | `Int32` | Current AAPS Overview bolus percentage preference (e.g. `100`) |
 
 ---
 
@@ -100,10 +101,10 @@ To preserve watchface battery life and memory while enabling secure, fast bi-dir
   - `KEY_CMD_TYPE` (20) = `3`
   - `KEY_TRANS_ID` (21) = `<trans_id>`
   - `KEY_PRESET_TYPE` (32) = Preset enum:
-    - `0` = MANUAL (requires `KEY_DURATION` (25) and `KEY_TEMP_TARGET_BG` (26))
-    - `1` = EATING_SOON (uses AAPS Overview Eating Soon preferences)
-    - `2` = ACTIVITY (uses AAPS Overview Activity preferences)
-    - `3` = HYPO (uses AAPS Overview Hypo preferences)
+    - `0` = MANUAL (requires `KEY_DURATION` (25) and `KEY_TEMP_TARGET_BG` (26); unit auto-detected via `ProfileUtil.convertToMgdlDetect`)
+    - `1` = EATING_SOON (uses AAPS 4.0 Temp Target preset `TT.Reason.EATING_SOON` via `Preferences.ttTargetMgdl` / `ttDurationMinutes`)
+    - `2` = ACTIVITY (uses AAPS 4.0 Temp Target preset `TT.Reason.ACTIVITY`)
+    - `3` = HYPO (uses AAPS 4.0 Temp Target preset `TT.Reason.HYPOGLYCEMIA`)
     - `4` = CANCEL (cancels active temp target)
 - **AAPS Response Payload**:
   - `KEY_CMD_TYPE` (20) = `3`
