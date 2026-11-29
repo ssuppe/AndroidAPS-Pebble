@@ -2,10 +2,13 @@ package app.aaps.plugins.pebble
 
 import android.content.BroadcastReceiver
 import android.content.Context
-import com.getpebble.android.kit.PebbleKit
-import com.getpebble.android.kit.util.PebbleDictionary
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
+import com.getpebble.android.kit.Constants
+import com.getpebble.android.kit.PebbleKit
+import com.getpebble.android.kit.util.PebbleDictionary
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
@@ -15,10 +18,21 @@ import java.util.UUID
 
 @ContributesBinding(AppScope::class, binding = binding<IPebbleTransport>())
 @SingleIn(AppScope::class)
-@Inject
 class PebbleTransportImpl(
-    private val aapsLogger: AAPSLogger
+    private val aapsLogger: AAPSLogger,
+    private val registerReceiver: (Context, BroadcastReceiver, String, Int) -> Unit = { ctx, receiver, action, flags ->
+        ContextCompat.registerReceiver(ctx, receiver, IntentFilter(action), flags)
+    }
 ) : IPebbleTransport {
+
+    @Inject
+    constructor(aapsLogger: AAPSLogger) : this(
+        aapsLogger = aapsLogger,
+        registerReceiver = { ctx, receiver, action, flags ->
+            ContextCompat.registerReceiver(ctx, receiver, IntentFilter(action), flags)
+        }
+    )
+
     override fun sendData(context: Context, uuid: UUID, data: PebbleDictionary) {
         aapsLogger.debug(LTag.PEBBLE, "PebbleTransportImpl: Calling PebbleKit.sendDataToPebble for UUID: {} with payload: {}", uuid, data.toJsonString())
         try {
@@ -37,7 +51,7 @@ class PebbleTransportImpl(
                 onAck(transactionId)
             }
         }
-        PebbleKit.registerReceivedAckHandler(context, receiver)
+        registerReceiver(context, receiver, Constants.INTENT_APP_RECEIVE_ACK, ContextCompat.RECEIVER_EXPORTED)
         return receiver
     }
 
@@ -49,7 +63,7 @@ class PebbleTransportImpl(
                 onNack(transactionId)
             }
         }
-        PebbleKit.registerReceivedNackHandler(context, receiver)
+        registerReceiver(context, receiver, Constants.INTENT_APP_RECEIVE_NACK, ContextCompat.RECEIVER_EXPORTED)
         return receiver
     }
 
@@ -68,7 +82,7 @@ class PebbleTransportImpl(
                 }
             }
         }
-        PebbleKit.registerReceivedDataHandler(context, receiver)
+        registerReceiver(context, receiver, Constants.INTENT_APP_RECEIVE, ContextCompat.RECEIVER_EXPORTED)
         return receiver
     }
 
@@ -80,7 +94,6 @@ class PebbleTransportImpl(
             aapsLogger.error(LTag.PEBBLE, "PebbleTransportImpl: Error sending ACK", e)
         }
     }
-
 
     override fun unregisterReceiver(context: Context, receiver: BroadcastReceiver) {
         aapsLogger.debug(LTag.PEBBLE, "PebbleTransportImpl: Unregistering receiver: {}", receiver)
