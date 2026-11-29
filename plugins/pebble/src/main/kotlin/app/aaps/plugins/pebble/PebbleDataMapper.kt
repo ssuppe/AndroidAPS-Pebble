@@ -1,85 +1,46 @@
 package app.aaps.plugins.pebble
 
-import app.aaps.plugins.pebble.data.EnrichedData
-import com.getpebble.android.kit.util.PebbleDictionary
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
+import app.aaps.plugins.pebble.data.EnrichedData
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import io.rebble.pebblekit2.common.model.PebbleDictionaryItem
 
 @SingleIn(AppScope::class)
 @Inject
 class PebbleDataMapper(
     private val aapsLogger: AAPSLogger
 ) {
-    fun map(data: EnrichedData): PebbleDictionary {
+    fun map(data: EnrichedData): Map<UInt, PebbleDictionaryItem> {
         aapsLogger.debug(LTag.PEBBLE, "PebbleDataMapper: Mapping data: {}", data)
-        val dict = PebbleDictionary()
-        
+        val dict = mutableMapOf<UInt, PebbleDictionaryItem>()
+
         // 1. BG, Trend, and Time
-        data.bg?.let { 
-            dict.addInt32(PebbleKeys.BG, it.toInt())
-            aapsLogger.debug(LTag.PEBBLE, "PebbleDataMapper: Added BG: {}", it.toInt())
-        }
-        data.trend?.let { 
-            dict.addInt32(PebbleKeys.TREND, it) 
-            aapsLogger.debug(LTag.PEBBLE, "PebbleDataMapper: Added Trend: {}", it)
-        }
-        dict.addInt32(PebbleKeys.TIME, (data.time / 1000).toInt())
-        aapsLogger.debug(LTag.PEBBLE, "PebbleDataMapper: Added Time (seconds): {}", (data.time / 1000).toInt())
-        
+        data.bg?.let { dict[PebbleKeys.BG.toUInt()] = PebbleDictionaryItem.Int32(it.toInt()) }
+        data.trend?.let { dict[PebbleKeys.TREND.toUInt()] = PebbleDictionaryItem.Int32(it) }
+        dict[PebbleKeys.TIME.toUInt()] = PebbleDictionaryItem.Int32((data.time / 1000).toInt())
+
         // 2. Active Treatments (IOB/COB/Basal)
-        data.iob?.let { 
-            dict.addString(PebbleKeys.IOB, it) 
-            aapsLogger.debug(LTag.PEBBLE, "PebbleDataMapper: Added IOB: {}", it)
-        }
-        data.cob?.let { 
-            dict.addString(PebbleKeys.COB, it) 
-            aapsLogger.debug(LTag.PEBBLE, "PebbleDataMapper: Added COB: {}", it)
-        }
-        data.basal?.let { 
-            dict.addString(PebbleKeys.BASAL, it) 
-            aapsLogger.debug(LTag.PEBBLE, "PebbleDataMapper: Added Basal: {}", it)
-        }
-        data.iobDetail?.let { 
-            dict.addString(PebbleKeys.IOB_DETAIL, it) 
-            aapsLogger.debug(LTag.PEBBLE, "PebbleDataMapper: Added IOB Detail: {}", it)
-        }
-        
+        data.iob?.let { dict[PebbleKeys.IOB.toUInt()] = PebbleDictionaryItem.Text(it) }
+        data.cob?.let { dict[PebbleKeys.COB.toUInt()] = PebbleDictionaryItem.Text(it) }
+        data.basal?.let { dict[PebbleKeys.BASAL.toUInt()] = PebbleDictionaryItem.Text(it) }
+        data.iobDetail?.let { dict[PebbleKeys.IOB_DETAIL.toUInt()] = PebbleDictionaryItem.Text(it) }
+
         // 3. Deltas
-        data.delta?.let { 
-            dict.addString(PebbleKeys.DELTA, it) 
-            aapsLogger.debug(LTag.PEBBLE, "PebbleDataMapper: Added Delta: {}", it)
-        }
-        data.avgDelta?.let { 
-            dict.addString(PebbleKeys.AVG_DELTA, it) 
-            aapsLogger.debug(LTag.PEBBLE, "PebbleDataMapper: Added Avg Delta: {}", it)
-        }
-        
-        // 4. Targets & Units
-        data.lowTarget?.let { 
-            dict.addInt32(PebbleKeys.LOW_TARGET, it) 
-            aapsLogger.debug(LTag.PEBBLE, "PebbleDataMapper: Added Low Target: {}", it)
-        }
-        data.highTarget?.let { 
-            dict.addInt32(PebbleKeys.HIGH_TARGET, it) 
-            aapsLogger.debug(LTag.PEBBLE, "PebbleDataMapper: Added High Target: {}", it)
-        }
-        data.units?.let { 
-            dict.addInt32(PebbleKeys.UNITS, it) 
-            aapsLogger.debug(LTag.PEBBLE, "PebbleDataMapper: Added Units: {}", it)
-        }
-        data.bolusPercentage?.let {
-            dict.addInt32(PebbleKeys.KEY_PERCENTAGE, it)
-            aapsLogger.debug(LTag.PEBBLE, "PebbleDataMapper: Added Bolus Percentage: {}", it)
-        }
-        
+        data.delta?.let { dict[PebbleKeys.DELTA.toUInt()] = PebbleDictionaryItem.Text(it) }
+        data.avgDelta?.let { dict[PebbleKeys.AVG_DELTA.toUInt()] = PebbleDictionaryItem.Text(it) }
+
+        // 4. Targets, Units, & Controller Settings
+        data.lowTarget?.let { dict[PebbleKeys.LOW_TARGET.toUInt()] = PebbleDictionaryItem.Int32(it) }
+        data.highTarget?.let { dict[PebbleKeys.HIGH_TARGET.toUInt()] = PebbleDictionaryItem.Int32(it) }
+        data.units?.let { dict[PebbleKeys.UNITS.toUInt()] = PebbleDictionaryItem.Int32(it) }
+        data.bolusPercentage?.let { dict[PebbleKeys.KEY_PERCENTAGE.toUInt()] = PebbleDictionaryItem.Int32(it) }
+        data.quickBolusIncrement?.let { dict[PebbleKeys.KEY_QUICK_BOLUS_INCREMENT.toUInt()] = PebbleDictionaryItem.Int32(it) }
+
         // 5. Glucose History
-        data.history?.let { 
-            dict.addBytes(PebbleKeys.GLUCOSE_HISTORY, it) 
-            aapsLogger.debug(LTag.PEBBLE, "PebbleDataMapper: Added History bytes")
-        }
+        data.history?.let { dict[PebbleKeys.GLUCOSE_HISTORY.toUInt()] = PebbleDictionaryItem.Bytes(it) }
 
         return dict
     }

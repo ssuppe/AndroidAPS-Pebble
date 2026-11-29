@@ -29,5 +29,5 @@ object PebbleKeys {
     const val KEY_PERCENTAGE = 30
     const val KEY_CARB_TIME_OFFSET = 31
     const val KEY_PRESET_TYPE = 32
+    const val KEY_QUICK_BOLUS_INCREMENT = 33
 }
-

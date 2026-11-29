@@ -28,6 +28,7 @@ class TargetUuidProvider(
     fun unregisterOnUuidChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
         prefs.unregisterOnSharedPreferenceChangeListener(listener)
     }
+
     fun getTargetUuid(): UUID {
         val uuidString = prefs.getString(PREF_PEBBLE_UUID, DEFAULT_UUID_STRING)
         return try {
@@ -62,10 +63,25 @@ class TargetUuidProvider(
         prefs.edit().putString(PREF_PEBBLE_CONTROLLER_UUID, uuidString).apply()
     }
 
+    fun getQuickBolusIncrementTenths(): Int {
+        return prefs.getInt(PREF_PEBBLE_QUICK_BOLUS_INCREMENT, DEFAULT_QUICK_BOLUS_INCREMENT_TENTHS)
+            .coerceIn(MIN_QUICK_BOLUS_INCREMENT_TENTHS, MAX_QUICK_BOLUS_INCREMENT_TENTHS)
+    }
+
+    fun saveQuickBolusIncrementTenths(tenths: Int) {
+        val clamped = tenths.coerceIn(MIN_QUICK_BOLUS_INCREMENT_TENTHS, MAX_QUICK_BOLUS_INCREMENT_TENTHS)
+        aapsLogger.debug(LTag.PEBBLE, "TargetUuidProvider: Saving Quick Bolus Increment (tenths): {}", clamped)
+        prefs.edit().putInt(PREF_PEBBLE_QUICK_BOLUS_INCREMENT, clamped).apply()
+    }
+
     companion object {
         const val PREF_PEBBLE_UUID = "pebble_app_uuid"
         const val PREF_PEBBLE_CONTROLLER_UUID = "pebble_controller_uuid"
+        const val PREF_PEBBLE_QUICK_BOLUS_INCREMENT = "pebble_quick_bolus_increment"
         private const val DEFAULT_UUID_STRING = "54D3008F-E144-4712-B201-24BC515C40BA"
-        private const val DEFAULT_CONTROLLER_UUID_STRING = "A1B2C3D4-E5F6-7A8B-9C0D-1E2F3A4B5C6D"
+        private const val DEFAULT_CONTROLLER_UUID_STRING = "61649763-1EEE-4B93-B838-A87522F90923"
+        private const val DEFAULT_QUICK_BOLUS_INCREMENT_TENTHS = 5
+        private const val MIN_QUICK_BOLUS_INCREMENT_TENTHS = 1
+        private const val MAX_QUICK_BOLUS_INCREMENT_TENTHS = 10
     }
 }

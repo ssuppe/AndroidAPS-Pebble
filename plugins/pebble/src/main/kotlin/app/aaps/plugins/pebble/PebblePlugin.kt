@@ -1,7 +1,5 @@
 package app.aaps.plugins.pebble
 
-import android.content.BroadcastReceiver
-import android.content.Context
 import android.content.SharedPreferences
 import app.aaps.core.data.configuration.Constants
 import app.aaps.core.data.model.GlucoseUnit
@@ -37,6 +35,7 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.rebble.pebblekit2.common.model.PebbleDictionaryItem
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -44,6 +43,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import java.util.UUID
 import kotlin.math.abs
 import dev.zacsweers.metro.IntKey as MetroIntKey
 
@@ -55,7 +55,6 @@ class PebblePlugin(
     override val rh: ResourceHelper,
     notificationManager: NotificationManager,
     private val rxBus: RxBus,
-    private val context: Context,
     private val iobCobCalculator: IobCobCalculator,
     private val glucoseStatusProvider: GlucoseStatusProvider,
     private val transport: IPebbleTransport,
@@ -85,7 +84,6 @@ class PebblePlugin(
         rh: ResourceHelper,
         notificationManager: NotificationManager,
         rxBus: RxBus,
-        context: Context,
         iobCobCalculator: IobCobCalculator,
         glucoseStatusProvider: GlucoseStatusProvider,
         transport: IPebbleTransport,
@@ -104,7 +102,6 @@ class PebblePlugin(
         rh = rh,
         notificationManager = notificationManager,
         rxBus = rxBus,
-        context = context,
         iobCobCalculator = iobCobCalculator,
         glucoseStatusProvider = glucoseStatusProvider,
         transport = transport,
@@ -122,15 +119,15 @@ class PebblePlugin(
     )
 
     private var scope: CoroutineScope? = null
-    private var ackReceiver: BroadcastReceiver? = null
-    private var nackReceiver: BroadcastReceiver? = null
-    private var commandReceiver: BroadcastReceiver? = null
 
     private val preferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == TargetUuidProvider.PREF_PEBBLE_UUID || key == TargetUuidProvider.PREF_PEBBLE_CONTROLLER_UUID) {
-            aapsLogger.info(LTag.PEBBLE, "PebblePlugin: Target or Controller UUID changed. Re-registering receivers.")
-            unregisterReceivers()
-            registerReceivers()
+        if (
+            key == TargetUuidProvider.PREF_PEBBLE_UUID ||
+            key == TargetUuidProvider.PREF_PEBBLE_CONTROLLER_UUID ||
+            key == TargetUuidProvider.PREF_PEBBLE_QUICK_BOLUS_INCREMENT
+        ) {
+            aapsLogger.info(LTag.PEBBLE, "PebblePlugin: Pebble preference changed ({}). Pushing fresh telemetry/settings.", key)
+            scope?.launch { sendData() }
         }
     }
 
@@ -146,71 +143,42 @@ class PebblePlugin(
                 sendData()
             }
 
-        registerReceivers()
         sendData()
     }
 
     override suspend fun onStop() {
-        aapsLogger.debug(LTag.PEBBLE, "PebblePlugin onStop: Cancelling scope and unregistering receivers")
+        aapsLogger.debug(LTag.PEBBLE, "PebblePlugin onStop: Cancelling scope")
         uuidProvider.unregisterOnUuidChangeListener(preferenceListener)
         scope?.cancel()
         scope = null
-        unregisterReceivers()
         super.onStop()
     }
 
-    private fun registerReceivers() {
+    suspend fun onWatchMessage(watchappUuid: UUID, data: Map<UInt, PebbleDictionaryItem>) {
+        val controllerUuid = uuidProvider.getControllerUuid()
+        if (watchappUuid != controllerUuid) {
+            aapsLogger.debug(LTag.PEBBLE, "PebblePlugin: Ignoring message for non-controller UUID {}", watchappUuid)
+            return
+        }
         try {
-            val watchfaceUuid = uuidProvider.getTargetUuid()
-            val controllerUuid = uuidProvider.getControllerUuid()
-
-            ackReceiver = transport.registerAckHandler(context, watchfaceUuid) { transactionId ->
-                aapsLogger.info(LTag.PEBBLE, "PebblePlugin: ACK received for transaction {}", transactionId)
-            }
-
-            nackReceiver = transport.registerNackHandler(context, watchfaceUuid) { transactionId ->
-                aapsLogger.warn(LTag.PEBBLE, "PebblePlugin: NACK received for transaction {}", transactionId)
-            }
-
-            commandReceiver = transport.registerDataHandler(context, controllerUuid) { transactionId, dict ->
-                aapsLogger.info(LTag.PEBBLE, "PebblePlugin: Received command dictionary on Controller UUID")
-                scope?.launch {
-                    try {
-                        commandProcessor.processCommand(context, controllerUuid, transactionId, dict)
-                    } catch (e: Exception) {
-                        aapsLogger.error(LTag.PEBBLE, "PebblePlugin: Error processing command", e)
-                        fabricPrivacy.logException(e)
-                    }
-                }
-            }
+            commandProcessor.processCommand(controllerUuid, data)
         } catch (e: Exception) {
-            aapsLogger.error(LTag.PEBBLE, "PebblePlugin: Error registering receivers", e)
+            aapsLogger.error(LTag.PEBBLE, "PebblePlugin: Error processing watch command", e)
+            fabricPrivacy.logException(e)
         }
     }
 
-    private fun unregisterReceivers() {
-        ackReceiver?.let {
-            transport.unregisterReceiver(context, it)
-            ackReceiver = null
-        }
-        nackReceiver?.let {
-            transport.unregisterReceiver(context, it)
-            nackReceiver = null
-        }
-        commandReceiver?.let {
-            transport.unregisterReceiver(context, it)
-            commandReceiver = null
+    suspend fun onWatchAppOpened(watchappUuid: UUID) {
+        val watchfaceUuid = uuidProvider.getTargetUuid()
+        val controllerUuid = uuidProvider.getControllerUuid()
+        if (watchappUuid == watchfaceUuid || watchappUuid == controllerUuid) {
+            aapsLogger.info(LTag.PEBBLE, "PebblePlugin: Watchapp {} opened; pushing fresh telemetry/settings", watchappUuid)
+            sendData(targetOverride = watchappUuid)
         }
     }
 
-    private suspend fun sendData() {
+    private suspend fun sendData(targetOverride: UUID? = null) {
         try {
-            val isConnected = transport.isWatchConnected(context)
-            aapsLogger.debug(LTag.PEBBLE, "PebblePlugin: Connection check: isWatchConnected = {}", isConnected)
-            if (!isConnected) {
-                return
-            }
-
             aapsLogger.debug(LTag.PEBBLE, "PebblePlugin: Preparing data to send")
             val bgStatus = glucoseStatusProvider.getGlucoseStatusData()
             val lastBg = iobCobCalculator.ads.lastBg()
@@ -229,24 +197,19 @@ class PebblePlugin(
             val unitsValue = if (units == GlucoseUnit.MGDL) 0 else 1
 
             if (config.appInitialized && profile != null) {
-                // 1. IOB (Bolus + Basal)
                 val bolusIob = iobCobCalculator.calculateIobFromBolus().round()
                 val basalIob = iobCobCalculator.calculateIobFromTempBasalsIncludingConvertedExtended().round()
                 iobSum = decimalFormatter.to2Decimal(bolusIob.iob + basalIob.basaliob) + " U"
                 iobDetail = "(${decimalFormatter.to2Decimal(bolusIob.iob)}|${decimalFormatter.to2Decimal(basalIob.basaliob)})"
 
-                // 2. COB
                 cobString = iobCobCalculator.getCobInfo("WatcherUpdaterService").generateCOBString(decimalFormatter)
 
-                // 3. Basal Rate
                 currentBasal = processedTbrEbData.getTempBasalIncludingConvertedExtended(System.currentTimeMillis())?.toStringShort(rh)
                     ?: decimalFormatter.to2Decimal(profile.getBasal())
 
-                // 4. Targets
                 lowLine = profileUtil.convertToMgdl(preferences.get(UnitDoubleKey.OverviewLowMark), units).toInt()
                 highLine = profileUtil.convertToMgdl(preferences.get(UnitDoubleKey.OverviewHighMark), units).toInt()
 
-                // 5. Delta & Avg Delta
                 val glucoseStatus = glucoseStatusProvider.getGlucoseStatusData(true)
                 if (glucoseStatus != null) {
                     delta = deltaString(glucoseStatus.delta, glucoseStatus.delta * Constants.MGDL_TO_MMOLL, units)
@@ -254,7 +217,6 @@ class PebblePlugin(
                 }
             }
 
-            // 6. Glucose History (36-point BG/2 array scaled and right-aligned)
             val readings = iobCobCalculator.ads.getBgReadingsDataTableCopy()
             val sortedReadings = readings.filter { it.isValid }.sortedByDescending { it.timestamp }
 
@@ -282,21 +244,22 @@ class PebblePlugin(
                 lowTarget = lowLine,
                 highTarget = highLine,
                 units = unitsValue,
-                bolusPercentage = preferences.get(IntKey.OverviewBolusPercentage)
+                bolusPercentage = preferences.get(IntKey.OverviewBolusPercentage),
+                quickBolusIncrement = uuidProvider.getQuickBolusIncrementTenths()
             )
 
-            aapsLogger.debug(LTag.PEBBLE, "PebblePlugin: EnrichedData: {}", data)
             val dict = mapper.map(data)
-            val watchfaceUuid = uuidProvider.getTargetUuid()
-            aapsLogger.debug(LTag.PEBBLE, "PebblePlugin: Sending dictionary to transport for Watchface UUID: {}", watchfaceUuid)
-            transport.sendData(context, watchfaceUuid, dict)
+            if (targetOverride != null) {
+                transport.sendData(targetOverride, dict)
+            } else {
+                val watchfaceUuid = uuidProvider.getTargetUuid()
+                transport.sendData(watchfaceUuid, dict)
 
-            val controllerUuid = uuidProvider.getControllerUuid()
-            if (controllerUuid != watchfaceUuid) {
-                aapsLogger.debug(LTag.PEBBLE, "PebblePlugin: Sending dictionary to transport for Controller UUID: {}", controllerUuid)
-                transport.sendData(context, controllerUuid, dict)
+                val controllerUuid = uuidProvider.getControllerUuid()
+                if (controllerUuid != watchfaceUuid) {
+                    transport.sendData(controllerUuid, dict)
+                }
             }
-            aapsLogger.debug(LTag.PEBBLE, "PebblePlugin: Intent broadcast to Pebble App (Check ACKs for delivery)")
         } catch (e: Exception) {
             aapsLogger.error(LTag.PEBBLE, "PebblePlugin: Failed to send data", e)
             fabricPrivacy.logException(e)
