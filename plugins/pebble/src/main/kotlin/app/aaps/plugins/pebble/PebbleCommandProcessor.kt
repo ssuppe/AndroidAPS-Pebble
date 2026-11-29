@@ -73,7 +73,7 @@ class PebbleCommandProcessor(
     suspend fun processCommand(controllerUuid: UUID, dict: Map<UInt, PebbleDictionaryItem>) {
         val cmdTypeInt = dict.getInt(PebbleKeys.KEY_CMD_TYPE) ?: return
         val transactionId = dict.getInt(PebbleKeys.KEY_TRANS_ID) ?: 0
-        aapsLogger.debug(LTag.PEBBLE, "PebbleCommandProcessor: Received command code: {} for transId: {}", cmdTypeInt, transactionId)
+        aapsLogger.debug(LTag.PEBBLE, "PebbleCommandProcessor: Received command code: $cmdTypeInt for transId: $transactionId")
 
         when (cmdTypeInt) {
             1 -> handleCalculateBolus(controllerUuid, transactionId, dict)

@@ -7,6 +7,7 @@ import app.aaps.core.data.model.GV
 import app.aaps.core.data.model.GlucoseUnit
 import app.aaps.core.data.model.SourceSensor
 import app.aaps.core.data.model.TrendArrow
+import app.aaps.core.data.plugin.PluginType
 import app.aaps.core.interfaces.aps.AutosensDataStore
 import app.aaps.core.interfaces.aps.GlucoseStatus
 import app.aaps.core.interfaces.aps.IobTotal
@@ -34,10 +35,13 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
@@ -162,9 +166,12 @@ class PebblePluginTest {
         whenever(uuidProvider.getControllerUuid()).thenReturn(controllerUuid)
         val dict = mapOf(PebbleKeys.KEY_CMD_TYPE.toUInt() to PebbleDictionaryItem.Int32(5))
 
-        plugin.onWatchMessage(controllerUuid, dict)
+        plugin.setPluginEnabledBlocking(PluginType.SYNC, true)
+        val accepted = plugin.onWatchMessage(controllerUuid, dict)
 
+        assertTrue(accepted)
         verify(commandProcessor).processCommand(eq(controllerUuid), eq(dict))
+        plugin.setPluginEnabledBlocking(PluginType.SYNC, false)
     }
 
     @Test
@@ -172,9 +179,52 @@ class PebblePluginTest {
         val plugin = createPlugin(UnconfinedTestDispatcher(testScheduler))
         val dict = mapOf(PebbleKeys.KEY_CMD_TYPE.toUInt() to PebbleDictionaryItem.Int32(5))
 
-        plugin.onWatchMessage(UUID.randomUUID(), dict)
+        plugin.setPluginEnabledBlocking(PluginType.SYNC, true)
+        val accepted = plugin.onWatchMessage(UUID.randomUUID(), dict)
 
+        assertFalse(accepted)
         verify(commandProcessor, never()).processCommand(any(), any())
+        plugin.setPluginEnabledBlocking(PluginType.SYNC, false)
+    }
+
+    @Test
+    fun testOnWatchMessage_returnsFalseAndIgnoresWhenPluginDisabled() = runTest {
+        val plugin = createPlugin(UnconfinedTestDispatcher(testScheduler))
+        val controllerUuid = UUID.randomUUID()
+        whenever(uuidProvider.getControllerUuid()).thenReturn(controllerUuid)
+        val dict = mapOf(PebbleKeys.KEY_CMD_TYPE.toUInt() to PebbleDictionaryItem.Int32(5))
+
+        val accepted = plugin.onWatchMessage(controllerUuid, dict)
+
+        assertFalse(accepted)
+        verify(commandProcessor, never()).processCommand(any(), any())
+    }
+
+    @Test
+    fun testOnWatchMessage_dispatchesOnIoDispatcher() = runTest {
+        val delegate = StandardTestDispatcher(testScheduler)
+        var dispatchCount = 0
+        val trackingDispatcher = object : CoroutineDispatcher() {
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+                dispatchCount++
+                delegate.dispatch(context, block)
+            }
+        }
+        val plugin = createPlugin(trackingDispatcher)
+        val controllerUuid = UUID.randomUUID()
+        whenever(uuidProvider.getControllerUuid()).thenReturn(controllerUuid)
+        val dict = mapOf(PebbleKeys.KEY_CMD_TYPE.toUInt() to PebbleDictionaryItem.Int32(5))
+
+        plugin.setPluginEnabledBlocking(PluginType.SYNC, true)
+        testScheduler.advanceUntilIdle()
+        val countBefore = dispatchCount
+        val accepted = plugin.onWatchMessage(controllerUuid, dict)
+
+        assertTrue(accepted)
+        testScheduler.advanceUntilIdle()
+        assertTrue(dispatchCount > countBefore, "Expected onWatchMessage to dispatch on ioDispatcher")
+        verify(commandProcessor).processCommand(eq(controllerUuid), eq(dict))
+        plugin.setPluginEnabledBlocking(PluginType.SYNC, false)
     }
 
     @Test
@@ -183,11 +233,47 @@ class PebblePluginTest {
         val controllerUuid = UUID.randomUUID()
         whenever(uuidProvider.getControllerUuid()).thenReturn(controllerUuid)
 
-        plugin.onStart()
+        plugin.setPluginEnabledBlocking(PluginType.SYNC, true)
         plugin.onWatchAppOpened(controllerUuid)
 
         verify(transport, atLeastOnce()).sendData(eq(controllerUuid), any())
-        plugin.onStop()
+        plugin.setPluginEnabledBlocking(PluginType.SYNC, false)
+    }
+
+    @Test
+    fun testOnWatchAppOpened_ignoresWhenPluginDisabled() = runTest {
+        val plugin = createPlugin(UnconfinedTestDispatcher(testScheduler))
+        val controllerUuid = UUID.randomUUID()
+        whenever(uuidProvider.getControllerUuid()).thenReturn(controllerUuid)
+
+        plugin.onWatchAppOpened(controllerUuid)
+
+        verify(transport, never()).sendData(any(), any())
+    }
+
+    @Test
+    fun testOnWatchAppOpened_dispatchesOnIoDispatcher() = runTest {
+        val delegate = StandardTestDispatcher(testScheduler)
+        var dispatchCount = 0
+        val trackingDispatcher = object : CoroutineDispatcher() {
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+                dispatchCount++
+                delegate.dispatch(context, block)
+            }
+        }
+        val plugin = createPlugin(trackingDispatcher)
+        val controllerUuid = UUID.randomUUID()
+        whenever(uuidProvider.getControllerUuid()).thenReturn(controllerUuid)
+
+        plugin.setPluginEnabledBlocking(PluginType.SYNC, true)
+        testScheduler.advanceUntilIdle()
+        val countBefore = dispatchCount
+        plugin.onWatchAppOpened(controllerUuid)
+        testScheduler.advanceUntilIdle()
+
+        assertTrue(dispatchCount > countBefore, "Expected onWatchAppOpened to dispatch on ioDispatcher")
+        verify(transport, atLeastOnce()).sendData(eq(controllerUuid), any())
+        plugin.setPluginEnabledBlocking(PluginType.SYNC, false)
     }
 
     @Test

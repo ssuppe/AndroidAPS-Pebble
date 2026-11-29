@@ -27,10 +27,10 @@ class PebbleTransportImpl(
     ) : this(aapsLogger, DefaultPebbleSender(context))
 
     override suspend fun sendData(uuid: UUID, data: Map<UInt, PebbleDictionaryItem>) {
-        aapsLogger.debug(LTag.PEBBLE, "PebbleTransportImpl: Sending PebbleKit 2 data to UUID: {} ({} keys)", uuid, data.size)
+        aapsLogger.debug(LTag.PEBBLE, "PebbleTransportImpl: Sending PebbleKit 2 data to UUID: $uuid (${data.size} keys)")
         try {
             val results = sender.sendDataToPebble(uuid, data)
-            aapsLogger.debug(LTag.PEBBLE, "PebbleTransportImpl: PebbleKit 2 sendDataToPebble results: {}", results)
+            aapsLogger.debug(LTag.PEBBLE, "PebbleTransportImpl: PebbleKit 2 sendDataToPebble results: $results")
         } catch (e: Exception) {
             aapsLogger.error(LTag.PEBBLE, "PebbleTransportImpl: Error calling PebbleKit 2 sendDataToPebble", e)
         }
