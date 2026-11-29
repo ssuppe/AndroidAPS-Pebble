@@ -1,7 +1,7 @@
 # AndroidAPS Pebble Plugin — Bi-Directional Command Extension Design Document
 
 ## 1. TL;DR
-Extend the `plugins/pebble` module in AndroidAPS to process bi-directional commands (Bolus Calculator, Bolus Delivery, Temp Targets, Snooze Alarms, Cancel Bolus, eCarbs) from a Pebble Controller Watchapp via PebbleKit Android, built using strict Test-Driven Development (TDD) with visual verification checkpoints.
+Extend the `plugins/pebble` module in AndroidAPS to process bi-directional commands (Bolus Calculator, Bolus Delivery, Temp Targets, Snooze Alarms, Cancel Bolus, eCarbs) from a Pebble Controller Watchapp via **PebbleKit Android 2** (`io.rebble.pebblekit2:client:1.3.2`), built using strict Test-Driven Development (TDD) with verification checkpoints.
 
 ---
 
@@ -18,7 +18,8 @@ Extend the `plugins/pebble` module in AndroidAPS to process bi-directional comma
 ## 3. Assumptions & Scope
 - **App UUID Scheme**: Dual-UUID setup.
   - **Watchface UUID**: `pebble_app_uuid` (default `54D3008F-E144-4712-B201-24BC515C40BA`) handles passive telemetry broadcasts.
-  - **Controller UUID**: `pebble_controller_uuid` (default `A1B2C3D4-E5F6-7A8B-9C0D-1E2F3A4B5C6D`) handles bi-directional command AppMessages.
+  - **Controller UUID**: `pebble_controller_uuid` (default `61649763-1EEE-4B93-B838-A87522F90923`) handles bi-directional command AppMessages.
+- **PebbleKit Android 2 Transport**: Outbound messages use `DefaultPebbleSender.sendDataToPebble(...)` (`suspend`, returns `Map<WatchIdentifier, TransmissionResult>`). Inbound messages and watchapp lifecycle events (`onMessageReceived`, `onAppOpened`, `onAppClosed`) arrive via `PebbleListenerService` extending `BasePebbleListenerService`, exported with intent filter `io.rebble.pebblekit2.RECEIVE_DATA_FROM_WATCH` and Metro-injected via `PebbleMemberInjectors`. Legacy `BroadcastReceiver` handlers are completely removed.
 - **Handshake Verification (Wear OS Mirror)**: When `CALCULATE_BOLUS` runs, AndroidAPS stores `lastBolusWizard`. When `CONFIRM_AND_DELIVER_BOLUS` arrives with matching `KEY_TRANS_ID`, it uses `lastBolusWizard` calculation results and clears `lastBolusWizard = null`.
 - **Glucose Unit Handling (Wear OS Mirror)**: Telemetry sends `UNITS` (`0` = mg/dL, `1` = mmol/L). Input `KEY_BG` from watch: if user unit is `mmol/L` and `KEY_BG` < 35, AndroidAPS automatically converts via `Constants.MMOLL_TO_MGDL`. If >= 35, it treats it as mg/dL.
 - **Excluded Features**: Profile switching and pump priming/fill commands are explicitly out of scope.
@@ -56,23 +57,24 @@ enum class PebbleCommand(val value: Int) {
 | `KEY_PERCENTAGE` | `30` | `Int32` | Bolus dose percentage adjustment (default: 100) |
 | `KEY_CARB_TIME_OFFSET` | `31` | `Int32` | Carb delay offset in minutes (default: 0) |
 | `KEY_PRESET_TYPE` | `32` | `Int32` | Preset TT Type (`0`=MANUAL, `1`=EATING_SOON, `2`=ACTIVITY, `3`=HYPO, `4`=CANCEL) |
+| `KEY_QUICK_BOLUS_INCREMENT` | `33` | `Int32` | Quick Bolus increment in tenths of a unit (`1`..`10`, default `5` = `0.5 U`), configured via Compose Slider in `PebbleComposeContent` |
 
 ---
 
 ## 5. Objectives
-1. Extend `TargetUuidProvider` and Compose UI (`PebbleComposeContent`) to configure and store both Watchface & Controller UUIDs cleanly.
-2. Extend `IPebbleTransport` and `PebbleTransportImpl` to support registering `PebbleDataReceiver` and sending ACKs/NACKs.
-3. Implement `PebbleCommandProcessor` with 100% unit test coverage for all 7 commands.
-4. Integrate `PebbleCommandProcessor` into `PebblePlugin` lifecycle with dynamic receiver re-registration on UUID changes.
-5. Provide clean visual inspection checkpoints after each major stage.
+1. Extend `TargetUuidProvider` and Compose UI (`PebbleComposeContent`) to configure and store Watchface UUID, Controller UUID, and Quick Bolus Increment (`0.1 U – 1.0 U`) cleanly.
+2. Implement `IPebbleTransport` / `PebbleTransportImpl` (wrapping PebbleKit 2 `DefaultPebbleSender`) and `PebbleListenerService` (extending `BasePebbleListenerService` with Metro `@FeatureMemberInjectors` binding in `PebbleMemberInjectors`).
+3. Implement `PebbleCommandProcessor` with full unit test coverage for all 7 commands.
+4. Integrate `PebbleCommandProcessor` and `onWatchAppOpened` fresh-telemetry push into `PebblePlugin` lifecycle.
+5. Verify on-device bi-directional command round-trip with Core Devices' Pebble app `2.0.0`.
 
 ---
 
 ## 6. Risks & Mitigations
 - **Risk**: Packet corruption or double-clicking on watch causing duplicate boluses.
   - *Mitigation*: Handshake transaction verification (`KEY_TRANS_ID`) and storing transient `lastBolusWizard` state. Boluses must match recent calculation or pass safety constraints.
-- **Risk**: Receiver leak or multiple active listeners when user updates settings.
-  - *Mitigation*: Unregister existing `BroadcastReceiver` handlers before registering new ones during `onStop()` or preference updates.
+- **Risk**: CoreApp `2.0.0` routing AppMessages to PKJS instead of PebbleKit 2.
+  - *Mitigation*: Companion watchapps must NOT bundle PKJS/Clay and must declare `companionApp.android.apps` with `info.nightscout.androidaps` in `package.json`.
 - **Risk**: Log spamming or main thread blocking during calculation.
   - *Mitigation*: Force all processing off the main UI thread onto `Dispatchers.IO` coroutines and tag logs under `LTag.PEBBLE`.
 
@@ -106,15 +108,16 @@ enum class PebbleCommand(val value: Int) {
 
 ---
 
-### Stage 2: PebbleKit Data Receiver & Transport Abstraction (TDD)
+### Stage 2: PebbleKit 2 Transport & Listener Service (TDD)
 
-#### Step 2.1: Transport Interface Extension (RED -> GREEN)
-- **Action**: Update [`IPebbleTransport.kt`](file:///home/clark/StudioProjects/AndroidAPS/plugins/pebble/src/main/kotlin/app/aaps/plugins/pebble/IPebbleTransport.kt) with:
+#### Step 2.1: Transport Interface & Service (RED -> GREEN)
+- **Action**: Define [`IPebbleTransport.kt`](file:///home/clark/StudioProjects/AndroidAPS/plugins/pebble/src/main/kotlin/app/aaps/plugins/pebble/IPebbleTransport.kt) with:
   ```kotlin
-  fun registerDataHandler(context: Context, uuid: UUID, onData: (transactionId: Int, dict: PebbleDictionary) -> Unit): BroadcastReceiver
-  fun sendAckToPebble(context: Context, transactionId: Int)
+  interface IPebbleTransport {
+      suspend fun sendData(uuid: UUID, data: Map<UInt, PebbleDictionaryItem>)
+  }
   ```
-- **GREEN**: Update [`PebbleTransportImpl.kt`](file:///home/clark/StudioProjects/AndroidAPS/plugins/pebble/src/main/kotlin/app/aaps/plugins/pebble/PebbleTransportImpl.kt) wrapping `PebbleKit.registerReceivedDataHandler` and `PebbleKit.sendAckToPebble`. In `receiveData`, call `PebbleKit.sendAckToPebble(context, transaction_id)` immediately, then invoke `onData(transaction_id, dict)`.
+- **GREEN**: Implement [`PebbleTransportImpl.kt`](file:///home/clark/StudioProjects/AndroidAPS/plugins/pebble/src/main/kotlin/app/aaps/plugins/pebble/PebbleTransportImpl.kt) wrapping `DefaultPebbleSender(context)` and [`PebbleListenerService.kt`](file:///home/clark/StudioProjects/AndroidAPS/plugins/pebble/src/main/kotlin/app/aaps/plugins/pebble/PebbleListenerService.kt) extending `BasePebbleListenerService()` (with `injectMetroMembers(this)` via `PebbleMemberInjectors` and `AndroidManifest.xml` intent filter `io.rebble.pebblekit2.RECEIVE_DATA_FROM_WATCH`). `onMessageReceived` delegates to `pebblePlugin.onWatchMessage(...)` and returns `ReceiveResult.Ack`; `onAppOpened` triggers `pebblePlugin.onWatchAppOpened(...)` to push fresh telemetry/settings immediately.
 
 > [!NOTE]
 > 🔍 **VISUAL INSPECTION BREAKPOINT #2**:
@@ -155,14 +158,12 @@ Create `PebbleCommandProcessor.kt` in `plugins/pebble/src/main/kotlin/app/aaps/p
 
 ---
 
-### Stage 4: Plugin Lifecycle Wiring & RxBus Subscriptions (TDD)
+### Stage 4: Plugin Lifecycle Wiring & Coroutine/Flow Subscriptions (TDD)
 
-#### Step 4.1: Register Twin Receivers in `PebblePlugin.kt`
+#### Step 4.1: Wire `PebbleListenerService` and `PebblePlugin`
 - Inject `PebbleCommandProcessor` into [`PebblePlugin.kt`](file:///home/clark/StudioProjects/AndroidAPS/plugins/pebble/src/main/kotlin/app/aaps/plugins/pebble/PebblePlugin.kt).
-- In `registerReceivers()`:
-  - Register ACK/NACK receivers for `Watchface UUID`.
-  - Register `dataReceiver` for `Controller UUID` delegating to `commandProcessor.processCommand(...)`.
-- Update `preferenceListener` to listen for both `pebble_app_uuid` and `pebble_controller_uuid` changes, cleanly unregistering old receivers and registering new ones.
+- Expose `suspend fun onWatchMessage(watchappUUID: UUID, data: Map<UInt, PebbleDictionaryItem>)` (verifying `isEnabled()` and `watchappUUID == targetUuidProvider.getControllerUuid()` before delegating to `commandProcessor.processCommand(...)`) and `suspend fun onWatchAppOpened(watchappUUID: UUID)` (pushing fresh telemetry/settings when either watchapp opens).
+- Listen for `pebble_app_uuid`, `pebble_controller_uuid`, and `pebble_quick_bolus_increment` preference changes to push updated settings to the watch immediately.
 
 > [!TIP]
 > 🔍 **VISUAL INSPECTION BREAKPOINT #3**:
