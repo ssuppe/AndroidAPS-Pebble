@@ -17,6 +17,7 @@ import app.aaps.core.interfaces.plugin.ActivePlugin
 import app.aaps.core.interfaces.profile.ProfileFunction
 import app.aaps.core.interfaces.profile.ProfileUtil
 import app.aaps.core.interfaces.pump.DetailedBolusInfo
+import app.aaps.core.interfaces.pump.PumpEnactResult
 import app.aaps.core.interfaces.queue.CommandQueue
 import app.aaps.core.interfaces.resources.ResourceHelper
 import app.aaps.core.interfaces.tempTargets.ttDurationMinutes
@@ -32,12 +33,17 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.rebble.pebblekit2.common.model.PebbleDictionaryItem
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
 @SingleIn(AppScope::class)
-@Inject
 class PebbleCommandProcessor(
     private val bolusWizardProvider: () -> BolusWizard,
     private val constraintChecker: ConstraintsChecker,
@@ -54,11 +60,55 @@ class PebbleCommandProcessor(
     private val aapsLogger: AAPSLogger,
     private val transport: IPebbleTransport,
     private val dateUtil: DateUtil,
-    private val iobCobCalculator: IobCobCalculator
+    private val iobCobCalculator: IobCobCalculator,
+    bolusDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
 
+    @Inject
+    constructor(
+        bolusWizardProvider: () -> BolusWizard,
+        constraintChecker: ConstraintsChecker,
+        activePlugin: ActivePlugin,
+        persistenceLayer: PersistenceLayer,
+        profileFunction: ProfileFunction,
+        profileUtil: ProfileUtil,
+        preferences: Preferences,
+        uiInteraction: UiInteraction,
+        uel: UserEntryLogger,
+        commandQueue: CommandQueue,
+        rh: ResourceHelper,
+        decimalFormatter: DecimalFormatter,
+        aapsLogger: AAPSLogger,
+        transport: IPebbleTransport,
+        dateUtil: DateUtil,
+        iobCobCalculator: IobCobCalculator
+    ) : this(
+        bolusWizardProvider = bolusWizardProvider,
+        constraintChecker = constraintChecker,
+        activePlugin = activePlugin,
+        persistenceLayer = persistenceLayer,
+        profileFunction = profileFunction,
+        profileUtil = profileUtil,
+        preferences = preferences,
+        uiInteraction = uiInteraction,
+        uel = uel,
+        commandQueue = commandQueue,
+        rh = rh,
+        decimalFormatter = decimalFormatter,
+        aapsLogger = aapsLogger,
+        transport = transport,
+        dateUtil = dateUtil,
+        iobCobCalculator = iobCobCalculator,
+        bolusDispatcher = Dispatchers.IO
+    )
+
+    private val bolusScope = CoroutineScope(bolusDispatcher + SupervisorJob())
     private var lastBolusWizard: BolusWizard? = null
     private var lastTransId: Int = -1
+
+    companion object {
+        private const val EARLY_BOLUS_RESULT_TIMEOUT_MS = 500L
+    }
 
     private fun Map<UInt, PebbleDictionaryItem>.getInt(key: Int): Int? = when (val item = this[key.toUInt()]) {
         is PebbleDictionaryItem.Int32  -> item.value
@@ -183,9 +233,19 @@ class PebbleCommandProcessor(
             return
         }
 
+        if (commandQueue.bolusInQueue()) {
+            sendErrorResponse(controllerUuid, transactionId, 2, "Another bolus in queue")
+            return
+        }
+
         val deliverAmount = insulinAfterConstraints
         val carbsTime = dateUtil.now() + (carbTimeOffset * 60000L)
-        doBolus(deliverAmount, carbs, carbsTime)
+        val earlyResult = doBolus(deliverAmount, carbs, carbsTime)
+        if (earlyResult != null && !earlyResult.success) {
+            val errorMsg = earlyResult.comment.ifBlank { "Bolus rejected by pump" }
+            sendErrorResponse(controllerUuid, transactionId, 2, errorMsg)
+            return
+        }
 
         lastBolusWizard = null
 
@@ -296,7 +356,7 @@ class PebbleCommandProcessor(
         sendSuccessResponse(controllerUuid, transactionId, 7, "eCarbs Logged")
     }
 
-    private suspend fun doBolus(amount: Double, carbs: Int, carbsTime: Long) {
+    private suspend fun doBolus(amount: Double, carbs: Int, carbsTime: Long): PumpEnactResult? {
         val detailedBolusInfo = DetailedBolusInfo().apply {
             this.insulin = amount
             this.carbs = carbs.toDouble()
@@ -310,7 +370,17 @@ class PebbleCommandProcessor(
                 ValueWithUnit.Gram(carbs).takeIf { carbs != 0 }
             )
         )
-        commandQueue.bolus(detailedBolusInfo)
+        val bolusDeferred = bolusScope.async {
+            try {
+                commandQueue.bolus(detailedBolusInfo)
+            } catch (e: Exception) {
+                aapsLogger.error(LTag.PEBBLE, "PebbleCommandProcessor: Error during background bolus delivery", e)
+                null
+            }
+        }
+        return withTimeoutOrNull(EARLY_BOLUS_RESULT_TIMEOUT_MS) {
+            bolusDeferred.await()
+        }
     }
 
     private suspend fun sendSuccessResponse(controllerUuid: UUID, transactionId: Int, cmdType: Int, message: String) {

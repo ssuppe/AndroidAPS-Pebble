@@ -114,7 +114,10 @@ class PebbleCommandProcessorTest {
         }
         whenever(persistenceLayer.insertAndCancelCurrentTemporaryTarget(any(), any(), any(), anyOrNull(), any())).thenReturn(mock())
         whenever(persistenceLayer.cancelCurrentTemporaryTargetIfAny(any(), any(), any(), anyOrNull(), any())).thenReturn(mock())
-        whenever(commandQueue.bolus(any())).thenReturn(mock<PumpEnactResult>())
+        val defaultBolusResult = mock<PumpEnactResult>()
+        whenever(defaultBolusResult.success).thenReturn(true)
+        whenever(commandQueue.bolus(any())).thenReturn(defaultBolusResult)
+        whenever(commandQueue.bolusInQueue()).thenReturn(false)
 
         processor = PebbleCommandProcessor(
             { bolusWizard },
@@ -247,6 +250,115 @@ class PebbleCommandProcessorTest {
         verify(transport).sendData(eq(controllerUuid), captor.capture())
         assertEquals(2, captor.firstValue.intVal(PebbleKeys.KEY_STATUS_CODE))
         assertEquals("PebbleCommandProcessorTest: Max Bolus 2.00 U Exceeded", captor.firstValue.strVal(PebbleKeys.KEY_MESSAGE))
+    }
+
+    @Test
+    fun testConfirmBolus_respondsImmediately_whenPumpDeliverySuspendsLong() = runTest {
+        val hangingDeferred = kotlinx.coroutines.CompletableDeferred<PumpEnactResult>()
+        val hangingQueue = mock<CommandQueue>()
+        val customProcessor = PebbleCommandProcessor(
+            { bolusWizard },
+            constraintChecker,
+            activePlugin,
+            persistenceLayer,
+            profileFunction,
+            profileUtil,
+            preferences,
+            uiInteraction,
+            uel,
+            object : CommandQueue by hangingQueue {
+                override fun bolusInQueue(): Boolean = false
+                override suspend fun bolus(detailedBolusInfo: DetailedBolusInfo): PumpEnactResult = hangingDeferred.await()
+            },
+            rh,
+            decimalFormatter,
+            aapsLogger,
+            transport,
+            dateUtil,
+            iobCobCalculator
+        )
+
+        val controllerUuid = UUID.randomUUID()
+        val dict = mapOf(
+            PebbleKeys.KEY_CMD_TYPE.toUInt() to intItem(2),
+            PebbleKeys.KEY_TRANS_ID.toUInt() to intItem(303),
+            PebbleKeys.KEY_INSULIN_AMOUNT.toUInt() to intItem(200),
+            PebbleKeys.KEY_CARBS.toUInt() to intItem(20)
+        )
+
+        kotlinx.coroutines.withTimeout(3000L) {
+            customProcessor.processCommand(controllerUuid, dict)
+        }
+
+        val captor = argumentCaptor<Map<UInt, PebbleDictionaryItem>>()
+        verify(transport).sendData(eq(controllerUuid), captor.capture())
+        assertEquals(0, captor.firstValue.intVal(PebbleKeys.KEY_STATUS_CODE))
+        assertEquals("Bolus 2.00 U Sent", captor.firstValue.strVal(PebbleKeys.KEY_MESSAGE))
+        hangingDeferred.cancel()
+    }
+
+    @Test
+    fun testConfirmBolus_returnsError_whenAnotherBolusInQueue() = runTest {
+        whenever(commandQueue.bolusInQueue()).thenReturn(true)
+
+        val controllerUuid = UUID.randomUUID()
+        val dict = mapOf(
+            PebbleKeys.KEY_CMD_TYPE.toUInt() to intItem(2),
+            PebbleKeys.KEY_TRANS_ID.toUInt() to intItem(304),
+            PebbleKeys.KEY_INSULIN_AMOUNT.toUInt() to intItem(150),
+            PebbleKeys.KEY_CARBS.toUInt() to intItem(0)
+        )
+
+        processor.processCommand(controllerUuid, dict)
+
+        val captor = argumentCaptor<Map<UInt, PebbleDictionaryItem>>()
+        verify(transport).sendData(eq(controllerUuid), captor.capture())
+        assertEquals(2, captor.firstValue.intVal(PebbleKeys.KEY_STATUS_CODE))
+        assertEquals("Another bolus in queue", captor.firstValue.strVal(PebbleKeys.KEY_MESSAGE))
+        org.mockito.kotlin.verify(commandQueue, org.mockito.kotlin.never()).bolus(any())
+    }
+
+    @Test
+    fun testConfirmBolus_returnsError_whenPumpImmediatelyRejects() = runTest {
+        val rejectedResult = mock<PumpEnactResult>()
+        whenever(rejectedResult.success).thenReturn(false)
+        whenever(rejectedResult.comment).thenReturn("SMB being delivered")
+        whenever(commandQueue.bolus(any())).thenReturn(rejectedResult)
+
+        val testProcessor = PebbleCommandProcessor(
+            { bolusWizard },
+            constraintChecker,
+            activePlugin,
+            persistenceLayer,
+            profileFunction,
+            profileUtil,
+            preferences,
+            uiInteraction,
+            uel,
+            commandQueue,
+            rh,
+            decimalFormatter,
+            aapsLogger,
+            transport,
+            dateUtil,
+            iobCobCalculator,
+            kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler)
+        )
+
+        val controllerUuid = UUID.randomUUID()
+        val dict = mapOf(
+            PebbleKeys.KEY_CMD_TYPE.toUInt() to intItem(2),
+            PebbleKeys.KEY_TRANS_ID.toUInt() to intItem(305),
+            PebbleKeys.KEY_INSULIN_AMOUNT.toUInt() to intItem(150),
+            PebbleKeys.KEY_CARBS.toUInt() to intItem(0)
+        )
+
+        testProcessor.processCommand(controllerUuid, dict)
+
+        val captor = argumentCaptor<Map<UInt, PebbleDictionaryItem>>()
+        verify(transport).sendData(eq(controllerUuid), captor.capture())
+        assertEquals(2, captor.firstValue.intVal(PebbleKeys.KEY_STATUS_CODE))
+        assertEquals("SMB being delivered", captor.firstValue.strVal(PebbleKeys.KEY_MESSAGE))
     }
 
     @Test
