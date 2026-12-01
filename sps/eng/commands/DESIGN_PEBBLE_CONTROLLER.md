@@ -117,7 +117,7 @@ enum class PebbleCommand(val value: Int) {
       suspend fun sendData(uuid: UUID, data: Map<UInt, PebbleDictionaryItem>)
   }
   ```
-- **GREEN**: Implement [`PebbleTransportImpl.kt`](file:///home/clark/StudioProjects/AndroidAPS/plugins/pebble/src/main/kotlin/app/aaps/plugins/pebble/PebbleTransportImpl.kt) wrapping `DefaultPebbleSender(context)` and [`PebbleListenerService.kt`](file:///home/clark/StudioProjects/AndroidAPS/plugins/pebble/src/main/kotlin/app/aaps/plugins/pebble/PebbleListenerService.kt) extending `BasePebbleListenerService()` (with `injectMetroMembers(this)` via `PebbleMemberInjectors` and `AndroidManifest.xml` intent filter `io.rebble.pebblekit2.RECEIVE_DATA_FROM_WATCH`). `onMessageReceived` delegates to `pebblePlugin.onWatchMessage(...)` and returns `ReceiveResult.Ack`; `onAppOpened` triggers `pebblePlugin.onWatchAppOpened(...)` to push fresh telemetry/settings immediately.
+- **GREEN**: Implement [`PebbleTransportImpl.kt`](file:///home/clark/StudioProjects/AndroidAPS/plugins/pebble/src/main/kotlin/app/aaps/plugins/pebble/PebbleTransportImpl.kt) wrapping `DefaultPebbleSender(context)` and [`PebbleListenerService.kt`](file:///home/clark/StudioProjects/AndroidAPS/plugins/pebble/src/main/kotlin/app/aaps/plugins/pebble/PebbleListenerService.kt) extending `BasePebbleListenerService()` (with `injectMetroMembers(this)` via `PebbleMemberInjectors` and `AndroidManifest.xml` intent filter `io.rebble.pebblekit2.RECEIVE_DATA_FROM_WATCH`). `onMessageReceived` validates `isEnabled()` and controller UUID synchronously, launches command execution onto `PebblePlugin`'s `ioDispatcher` scope, and immediately returns `ReceiveResult.Ack` (or `ReceiveResult.Nack` if disabled/unrecognized); `onAppOpened` dispatches `pebblePlugin.onWatchAppOpened(...)` onto `ioDispatcher` to push fresh telemetry/settings immediately.
 
 > [!NOTE]
 > 🔍 **VISUAL INSPECTION BREAKPOINT #2**:
@@ -162,7 +162,8 @@ Create `PebbleCommandProcessor.kt` in `plugins/pebble/src/main/kotlin/app/aaps/p
 
 #### Step 4.1: Wire `PebbleListenerService` and `PebblePlugin`
 - Inject `PebbleCommandProcessor` into [`PebblePlugin.kt`](file:///home/clark/StudioProjects/AndroidAPS/plugins/pebble/src/main/kotlin/app/aaps/plugins/pebble/PebblePlugin.kt).
-- Expose `suspend fun onWatchMessage(watchappUUID: UUID, data: Map<UInt, PebbleDictionaryItem>)` (verifying `isEnabled()` and `watchappUUID == targetUuidProvider.getControllerUuid()` before delegating to `commandProcessor.processCommand(...)`) and `suspend fun onWatchAppOpened(watchappUUID: UUID)` (pushing fresh telemetry/settings when either watchapp opens).
+- Expose `fun onWatchMessage(watchappUUID: UUID, data: Map<UInt, PebbleDictionaryItem>): Boolean` (verifying `isEnabled()` and `watchappUUID == uuidProvider.getControllerUuid()`, launching `commandProcessor.processCommand(...)` on `ioDispatcher`, and returning immediately so PebbleKit 2 ACKs without blocking on pump I/O) and `fun onWatchAppOpened(watchappUUID: UUID)` (verifying `isEnabled()` and pushing fresh telemetry/settings on `ioDispatcher` when either watchapp opens).
+- In `PebbleCommandProcessor.handleConfirmBolus`, check `commandQueue.bolusInQueue()` up front and launch `commandQueue.bolus(detailedBolusInfo)` in a dedicated `SupervisorJob` scope (awaiting up to `500 ms` for immediate pump/queue rejections, otherwise replying `"Bolus X.XX U Sent"` immediately while pump delivery and post-bolus carb persistence run to completion).
 - Listen for `pebble_app_uuid`, `pebble_controller_uuid`, and `pebble_quick_bolus_increment` preference changes to push updated settings to the watch immediately.
 
 > [!TIP]
