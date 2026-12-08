@@ -40,7 +40,6 @@ wear/watchfacepush/*Cwf/*
 /CLAUDE.md
 .aider*
 .venv*
-.claude/CLAUDE_COMMANDS.md
 .agents/*
 tmpclaude-*
 ios/app/Signing.local.xcconfig
